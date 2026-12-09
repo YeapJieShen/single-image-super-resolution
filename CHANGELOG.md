@@ -103,6 +103,9 @@ notice.
 
 ### Changed
 
+- **BREAKING — `SRModel.multi_scale` is renamed `scale_conditioned`**, with no alias: it means
+  "`forward` takes `scale=`" (only MDSR), not "trains at several scales" (VDSR does that too).
+  A custom model that set `multi_scale = True` must set `scale_conditioned = True`.
 - **BREAKING — `sisr.scales` owns scale resolution** (`as_scales`, `run_scales`, `run_scale`,
   `predict_scale`); `SRLightning.resolved_scale` / `resolved_scales` and
   `sisr.datasets.base.as_scales` are removed.
@@ -176,7 +179,7 @@ Three of these break existing setups. Nothing is released yet, so they break no 
 ### Fixed
 
 - **`sisr predict` works for a multi-scale pre-upsampled run (the VDSR template).** It raised
-  instead of upsampling by `eval_config.predict_scale`; the upsample and a `multi_scale`
+  instead of upsampling by `eval_config.predict_scale`; the upsample and a scale-conditioned
   model's `scale=` now come from one resolver, and a `predict_scale` the run was not trained at
   is refused.
 - **Schedulers step per optimizer step**, not per epoch (#304).

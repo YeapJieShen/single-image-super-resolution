@@ -1,4 +1,4 @@
-"""Multi-scale training: config, dispatch to a ``multi_scale`` model, per-scale evaluation."""
+"""Multi-scale training: config, dispatch to a ``scale_conditioned`` model, per-scale evaluation."""
 
 import functools
 import math
@@ -25,7 +25,7 @@ class _MultiScaleNet(SRModel):
     """Nearest-neighbour upsampler that serves several scales and records what it was handed."""
 
     input_contract = "native_lr"
-    multi_scale = True
+    scale_conditioned = True
 
     def __init__(self, scales=(2, 3, 4)):
         super().__init__()

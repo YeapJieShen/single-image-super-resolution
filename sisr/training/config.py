@@ -91,7 +91,7 @@ class SRTrainingConfig:
             already live here.
 
             **A list trains one model at several scales**, for a
-            :attr:`~sisr.models.base.SRModel.multi_scale` or ``pre_upsampled``
+            :attr:`~sisr.models.base.SRModel.scale_conditioned` or ``pre_upsampled``
             model; a one-element list is
             the same as that int and is normalised to it, so a single-scale
             config behaves identically however it is spelled.
@@ -430,7 +430,7 @@ class SREvalConfig:
         predict_scale: Which of the run's scales ``predict`` runs at, whatever the
             model's input contract: the bicubic upsample of a ``pre_upsampled`` model
             (VDSR) and the ``scale=`` of a
-            :attr:`~sisr.models.base.SRModel.multi_scale` one (MDSR) both use it
+            :attr:`~sisr.models.base.SRModel.scale_conditioned` one (MDSR) both use it
             (see :func:`sisr.scales.predict_scale`). Prediction has no HR to read the
             scale from, so it is required when the run lists several scales; a
             single-scale run defaults to its one scale. Must be one of the run's

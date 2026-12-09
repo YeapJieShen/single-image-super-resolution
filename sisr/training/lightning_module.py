@@ -128,9 +128,9 @@ class SRLightning(lightning.LightningModule):
         self.lr_scheduler = lr_scheduler
 
         self.training_config.validate_against(self.model, self.processor)
-        if model.multi_scale and model.input_contract != "native_lr":
+        if model.scale_conditioned and model.input_contract != "native_lr":
             raise ValueError(
-                f"{type(model).__name__}.multi_scale=True needs "
+                f"{type(model).__name__}.scale_conditioned=True needs "
                 f"input_contract='native_lr': a {model.input_contract!r} model sees LR "
                 f"already on the HR grid, so there is no scale to hand it (and its batches "
                 f"may mix scales)."
@@ -524,7 +524,7 @@ class SRLightning(lightning.LightningModule):
                 regardless of the config. Only the primary is ensembled, so the result
                 is a bare tensor even for a model returning an ``SRModelOutput``.
             scale: The batch's upscaling factor. Handed to the model as ``scale=`` iff it is
-                :attr:`~sisr.models.base.SRModel.multi_scale`, ignored otherwise.
+                :attr:`~sisr.models.base.SRModel.scale_conditioned`, ignored otherwise.
 
         Returns:
             ``(sr_model_out, sr_rgb)`` — raw model output in the model IO
@@ -537,10 +537,10 @@ class SRLightning(lightning.LightningModule):
             self._compiled if self.training and self._compiled is not None else self.model
         )
         model_fn: Callable[..., Any]
-        if self.model.multi_scale:
+        if self.model.scale_conditioned:
             if scale is None:
                 raise ValueError(
-                    f"{type(self.model).__name__} is multi_scale and needs the batch's "
+                    f"{type(self.model).__name__} is scale_conditioned and needs the batch's "
                     f"scale, but none was given."
                 )
             model_fn = functools.partial(compiled_or_eager, scale=scale)
@@ -631,7 +631,7 @@ class SRLightning(lightning.LightningModule):
             lr_img,
             need_sr_rgb=need_sr_rgb,
             self_ensemble=self_ensemble,
-            scale=self._batch_scale(lr_img, hr_img) if self.model.multi_scale else None,
+            scale=self._batch_scale(lr_img, hr_img) if self.model.scale_conditioned else None,
         )
         hr_hw, sr_hw = hr_img.shape[-2:], unwrap_primary(sr_model_out).shape[-2:]
         if hr_hw[0] < sr_hw[0] or hr_hw[1] < sr_hw[1]:
@@ -1113,7 +1113,7 @@ class SRLightning(lightning.LightningModule):
 
         Self-ensembles (8 forward passes, averaged) when ``eval_config.self_ensemble`` is
         ``True`` — see :meth:`_forward_lr`. The upsample and the ``scale=`` handed to a
-        multi_scale model both come from :func:`~sisr.scales.predict_scale`.
+        scale-conditioned model both come from :func:`~sisr.scales.predict_scale`.
 
         Shares :meth:`_forward_lr` with :meth:`_forward_sr` (the pipeline
         backing :meth:`_step` / :meth:`predict_rgb`) — the same colorspace
@@ -1148,7 +1148,7 @@ class SRLightning(lightning.LightningModule):
         _, sr_rgb = self._forward_lr(
             batch,
             self_ensemble=self.eval_config.self_ensemble,
-            scale=predict_scale(self) if self.model.multi_scale else None,
+            scale=predict_scale(self) if self.model.scale_conditioned else None,
         )
         return sr_rgb
 

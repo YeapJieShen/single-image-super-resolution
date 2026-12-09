@@ -1,9 +1,9 @@
 """The one owner of "which scale": normalising a scale value and resolving a run's scales.
 
 A *run* may train at one scale or several (``training_config.scale: [2, 3, 4]``); a
-*model* may or may not be :attr:`~sisr.models.base.SRModel.multi_scale` (take
+*model* may or may not be :attr:`~sisr.models.base.SRModel.scale_conditioned` (take
 ``scale=`` in ``forward``). The two are independent -- VDSR trains at several scales
-without being multi_scale -- so every question about scale is answered here,
+without being scale-conditioned -- so every question about scale is answered here,
 from the run, never from the model's flag.
 """
 
@@ -83,7 +83,7 @@ def predict_scale(module: "SRLightning") -> int:
 
     ``eval_config.predict_scale`` when set, else the run's only scale. It drives both the
     bicubic upsample of a ``pre_upsampled`` model and the ``scale=`` handed to a
-    :attr:`~sisr.models.base.SRModel.multi_scale` one, so the two cannot disagree.
+    :attr:`~sisr.models.base.SRModel.scale_conditioned` one, so the two cannot disagree.
 
     A multi-scale run without ``predict_scale`` is refused rather than defaulted: there
     is no HR at predict time to read the scale from, and any default (first, largest)

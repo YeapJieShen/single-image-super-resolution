@@ -94,12 +94,12 @@ class SRModel(nn.Module, abc.ABC):
     #: per-scale heads). The module then calls ``forward(x, scale=s)`` -- ``s`` is the
     #: batch's factor -- and such a model's ``forward`` must accept ``scale`` (``None``
     #: meaning its first scale, for direct calls). Every other model keeps ``forward(x)``
-    #: and is never handed a scale. Only a ``native_lr`` model can be multi_scale: a
+    #: and is never handed a scale. Only a ``native_lr`` model can be scale-conditioned: a
     #: ``pre_upsampled`` one sees LR already on the HR grid and its batches may mix scales,
     #: so there is no one scale to hand it. This is a property of the model, not of the
     #: run: a ``pre_upsampled`` model (VDSR) can still train at several scales; see
     #: :mod:`sisr.scales`.
-    multi_scale: ClassVar[bool] = False
+    scale_conditioned: ClassVar[bool] = False
 
     @property
     def hparams(self) -> dict:

@@ -24,7 +24,7 @@ class MDSR(SRModel):
     BatchNorm. Only the modules of the requested scale run, so a batch has one scale
     (the training loop draws one per batch).
 
-    ``multi_scale`` is true: :class:`~sisr.training.SRLightning` calls ``forward(x, scale=s)``
+    ``scale_conditioned`` is true: :class:`~sisr.training.SRLightning` calls ``forward(x, scale=s)``
     with the batch's factor. As in :class:`~sisr.models.edsr.EDSR` the model takes and returns
     [0, 1] and applies the 0-255 range and dataset mean shift internally, as fixed buffers.
 
@@ -52,7 +52,7 @@ class MDSR(SRModel):
     """
 
     input_contract: ClassVar[Literal["pre_upsampled", "native_lr"]] = "native_lr"
-    multi_scale: ClassVar[bool] = True
+    scale_conditioned: ClassVar[bool] = True
     mean: torch.Tensor
 
     def __init__(

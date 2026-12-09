@@ -152,9 +152,9 @@ def to_onnx(
         input_sample = torch.zeros(1, *shape)
 
     model = module.model
-    # A multi_scale model is one graph per scale: export the first listed (recorded
+    # A scale-conditioned model is one graph per scale: export the first listed (recorded
     # in the metadata's io.scale, which stays the whole list).
-    fixed_scale = run_scales(module)[0] if model.multi_scale else None
+    fixed_scale = run_scales(module)[0] if model.scale_conditioned else None
     was_training = model.training
     model.eval()
     try:

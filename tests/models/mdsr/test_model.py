@@ -19,7 +19,7 @@ def test_one_model_serves_every_scale_with_the_matching_output_size():
 
     for s in (2, 3, 4):
         assert net(x, scale=s).shape == (1, 3, 5 * s, 6 * s)
-    assert MDSR.multi_scale is True and MDSR.input_contract == "native_lr"
+    assert MDSR.scale_conditioned is True and MDSR.input_contract == "native_lr"
 
 
 def test_scale_none_is_the_first_listed_scale():

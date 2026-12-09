@@ -200,7 +200,7 @@ or batch. Validation then runs once per scale and logs `psnr/val/Y/x2`, `psnr/va
 the plain tags (`psnr/val/Y`) are the **mean over the scales**, which is a monitor for
 checkpointing and not a paper number. `eval_config.predict_scale` selects the scale `sisr predict`
 runs at, and is required when the run has several scales. Only a model with
-`multi_scale = True` (`MDSR`) takes the scale in `forward`; a `pre_upsampled` model
+`scale_conditioned = True` (`MDSR`) takes the scale in `forward`; a `pre_upsampled` model
 (`VDSR`) sees the input bicubic-upsampled by it instead.
 
 `eval_config.self_ensemble: true` averages the model's output over its eight flip/rotation
