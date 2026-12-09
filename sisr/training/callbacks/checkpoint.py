@@ -8,9 +8,7 @@ from weakref import proxy
 import lightning
 import torch
 import torch.nn.functional
-from lightning.pytorch.callbacks import (
-    ModelCheckpoint,
-)
+from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.utilities.exceptions import MisconfigurationException
 
 from ... import artifacts
@@ -484,7 +482,8 @@ class SRWeightsCheckpoint(_SRCheckpointBase):
             Defaults to ``'model'`` (the SR model). Any other value saves that named
             component instead (e.g. ``'discriminator'`` for an adversarial run's
             discriminator), with metadata scoped to that component rather than the
-            generator — see the class docstring.
+            generator — see the class docstring. A name the module does not define
+            raises ``MisconfigurationException`` at setup, not at the first save.
         **kwargs: Extra keyword arguments forwarded to
             :class:`~lightning.pytorch.callbacks.ModelCheckpoint`.
     """
@@ -546,43 +545,11 @@ class SRWeightsCheckpoint(_SRCheckpointBase):
         """
         return f"{super().state_key}[attribute={self.attribute}]"
 
-    def setup(
-        self,
-        trainer: lightning.Trainer,
-        pl_module: lightning.LightningModule,
-        stage: str,
-    ) -> None:
-        """Validate ``monitor`` against the metrics ``SRLightning`` will log, and ``attribute``.
-
-        The ``monitor`` check is inherited unchanged from
-        :meth:`_SRCheckpointBase.setup`; only ``attribute`` is added here.
-
-        ``attribute`` is otherwise only read when a checkpoint is written, so a
-        typo — or ``attribute='discriminator'`` on a plain
-        :class:`~sisr.training.SRLightning` — would cost a whole checkpoint
-        interval before dying with a bare ``AttributeError`` from deep inside the
-        save path. Same reasoning as moving the monitor check to startup.
-
-        Args:
-            trainer: The active trainer.
-            pl_module: The model being trained; must expose ``eval_config`` and
-                the component named by ``attribute``.
-            stage: Lightning trainer stage. Only ``"fit"`` is checked — see
-                ``SRCheckpoint.setup``.
-
-        Raises:
-            MisconfigurationException: If ``monitor`` does not name a metric
-                ``SRLightning`` will log during ``fit``, if ``mode``
-                disagrees with that metric's direction (PSNR/SSIM are
-                higher-is-better; LPIPS/DISTS are lower-is-better), or if
-                ``pl_module`` has no attribute named ``attribute``.
-        """
-        super().setup(trainer, pl_module, stage)
-
     def _validate(self, pl_module: lightning.LightningModule) -> None:
         """The base's monitor check, plus that ``attribute`` names something real.
 
-        Runs before the filename is derived, which reads the very component this
+        Checked at startup because ``attribute`` is otherwise only read on the first
+        save. Runs before the filename is derived, which reads the very component this
         confirms exists -- otherwise a typo surfaces as a bare ``AttributeError``
         from inside the naming code rather than as this message.
         """

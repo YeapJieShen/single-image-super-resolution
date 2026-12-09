@@ -121,9 +121,9 @@ class TrainDataset(HRCachedTrainDataset):
     indices can never silently misalign.
 
     Because the downscale (HR→LR) happens over the whole image before extraction
-    (see module docstring), ``subimg_size`` and ``scale`` are no longer coupled:
-    there is no per-patch sampling grid left to shift, so ``33 % scale`` stops
-    mattering.
+    (see module docstring), ``subimg_size`` and ``scale`` are not coupled:
+    there is no per-patch sampling grid to shift, so ``33 % scale`` does not
+    matter.
 
     **The checksum keys only on the file manifest** (plus a format tag), not on
     ``subimg_size``/``stride``/``scale`` — none of those affect the bytes

@@ -3,8 +3,7 @@
 SRCNN's and SRResNet's train datasets cache the exact same thing for a given
 directory of HR images: one whole decoded RGB array per image, headered with
 its own ``(height, width)`` so the value is self-describing — recoverable
-from the cache alone even if the source files are gone (this is what let a
-``DIV2K_train_HR`` wipe be recovered from the cache once already). Unifying
+from the cache alone even if the source files are gone. Unifying
 the cache name, format tag, and build function here — rather than
 duplicating them per architecture, or having one borrow the other's — means
 the same image directory produces exactly one cache regardless of which

@@ -255,9 +255,7 @@ class SRDataModule(lightning.LightningDataModule):
         self._predict_spec = predict_dataset
         self._train_dl_kwargs = train_dataloader_kwargs or {}
         self._val_dl_kwargs = val_dataloader_kwargs or {"batch_size": 1, "num_workers": 1}
-        # dict(...), not the object itself: unset, this used to BE
-        # _val_dl_kwargs, so the first thing to mutate either would silently
-        # change both loaders.
+        # Copy: a shared dict would couple the val and test loaders.
         self._test_dl_kwargs = test_dataloader_kwargs or dict(self._val_dl_kwargs)
         self._predict_dl_kwargs = predict_dataloader_kwargs or {"batch_size": 1, "num_workers": 0}
 

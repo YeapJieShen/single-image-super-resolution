@@ -112,10 +112,8 @@ class BenchmarkImageLogger(Callback):
 
         self._buffer: dict[str, list[BenchmarkSample]] = {}
 
-        # Resolved once in setup() rather than re-searched every batch/epoch-end;
-        # None when no TensorBoard logger is attached (image/scalar emission is
-        # then silently skipped, same as the previous per-flush behaviour).
-        self._sinks: list[MetricSink] = []  # one per attached logger that has one
+        # Set in setup(): one per attached logger that has one; empty when none does.
+        self._sinks: list[MetricSink] = []
 
     def setup(
         self,

@@ -139,4 +139,3 @@ class SRModel(nn.Module, abc.ABC):
         polymorphically; subclasses declare what they read (``SRCNN``'s
         ``mean``/``std``), and models that do not override absorb them.
         """
-        pass

@@ -47,15 +47,12 @@ IMRESIZE_VERSION = 1
 
 Deliberately not a hash of that module's source: a docstring or comment edit
 would then invalidate every derived plane and trigger a multi-gigabyte rebuild.
-That is the same failure mode that made the raw-HR cache key on name and size
-only, and the fix's failure mode being common where the defect's is rare is
-exactly why it was rejected there.
 """
 
 KINDS = ("lr", "bicubic")
 """``'lr'`` -- the bicubic downscale by ``scale`` (both train datasets' cached plane).
 ``'bicubic'`` -- that downscale bicubically restored to HR size (tested as a
-reference oracle for correctness, but no longer cached by any trainer)."""
+reference oracle for correctness; not cached by any trainer)."""
 
 HEADER = struct.Struct("<II")
 

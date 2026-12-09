@@ -1,24 +1,14 @@
 """One owner for "score an aligned ``(sr_rgb, hr_rgb)`` pair under an ``SREvalConfig``".
 
-Before this module the answer to "how does this project score a reconstruction?"
-was spread across two files and reachable only through private methods.
-``SRLightning`` exposed ``_build_metric_tensors`` / ``_mean_psnr`` /
-``_mean_ssim`` / ``_mean_perceptual`` as a de-facto interface and
-``BenchmarkImageLogger`` reached through all four — its own comment conceded
-the reach, saying "the colorspace split has no public seam". Four separate
-decisions had no single home:
+It owns four decisions:
 
-* the **crop-border slice**, written once in ``validation_step`` and again in
-  ``BenchmarkImageLogger._collect_batch``;
+* the **crop-border slice** applied before scoring;
 * the **colorspace split** into scored key tensors;
 * the **PSNR reduction** — per-image then batch mean, never batch-pooled;
 * which SSIM ``ssim_impl`` names.
 
-And the **tag grammar** ``{family}/{scope}/{key}`` was rebuilt from f-strings in
-four places, so nothing stopped ``psnr/val/Y`` and ``psnr/Set5/Y`` drifting apart.
-
-Everything above now lives here, and the grammar has exactly one implementation
-in :func:`metric_tag`. Callers supply the *scope* — ``"val"`` for the validation
+It also owns the **tag grammar** ``{family}/{scope}/{key}``, implemented only in
+:func:`metric_tag`. Callers supply the *scope* — ``"val"`` for the validation
 loop, a dataset name for the benchmark loop — and nothing else.
 
 This module deliberately depends on ``SREvalConfig`` and tensors only: no
