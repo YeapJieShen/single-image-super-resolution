@@ -300,7 +300,8 @@ _SERVER_URI = _server_uri()
 
 @pytest.mark.skipif(_SERVER_URI is None, reason="no MLflow tracking server answering /health")
 @_ignore_gpu_warning
-def test_a_live_server_receives_scalars_and_the_strip_in_its_own_experiment():
+def test_a_live_server_receives_scalars_and_the_strip_in_its_own_experiment(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # Lightning writes the run's checkpoints under the cwd
     # "sisr-smoke" is created for this test, so it never writes into a real experiment.
     ml = MLFlowLogger(experiment_name="sisr-smoke", tracking_uri=_SERVER_URI)
     _run_tiny_fit(callbacks=[], n_batches=4, logger=ml, log_every_n_steps=1)
