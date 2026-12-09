@@ -35,8 +35,9 @@ def resize_tensor(image: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
         weights, indices = _contributions(in_len, out_len, scale)
         w = torch.from_numpy(weights.copy()).to(device=out.device, dtype=out.dtype)
         idx = torch.from_numpy(indices.copy()).to(out.device)
+        # Elementwise multiply-and-sum, not einsum/bmm, so autocast and TF32 cannot lower precision.
         if axis == -2:
-            out = torch.einsum("ot,...otw->...ow", w, out[..., idx, :])
+            out = (w[:, :, None] * out[..., idx, :]).sum(-2)
         else:
-            out = torch.einsum("ot,...hot->...ho", w, out[..., idx])
+            out = (w * out[..., idx]).sum(-1)
     return out

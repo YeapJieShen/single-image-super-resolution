@@ -34,3 +34,12 @@ def test_resize_tensor_differs_from_torch_bicubic():
     x = torch.rand(1, 1, 16, 16, dtype=torch.float64, generator=torch.Generator().manual_seed(1))
     torch_bicubic = torch.nn.functional.interpolate(x, size=(48, 48), mode="bicubic")
     assert (resize_tensor(x, (48, 48)) - torch_bicubic).abs().max() > 1e-2
+
+
+def test_resize_tensor_keeps_float32_under_autocast():
+    x = torch.rand(2, 1, 13, 17, dtype=torch.float32)
+    expected = resize_tensor(x, (39, 51))
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = resize_tensor(x, (39, 51))
+    assert out.dtype == torch.float32
+    torch.testing.assert_close(out, expected, rtol=0, atol=1e-6)
