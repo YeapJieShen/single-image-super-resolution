@@ -1015,7 +1015,7 @@ class SRLightning(lightning.LightningModule):
 
         Public, supported Lightning hook (unlike the private ``_save_checkpoint`` the
         bare-weights ``SRWeightsCheckpoint`` callback must override instead). Adding a new
-        top-level key is safe for ``--ckpt_path`` resumption: ``LightningCLI._parse_ckpt_path``
+        top-level key is safe for ``--ckpt_path`` resumption: ``SRLightningCLI._parse_ckpt_path``
         reads only the ``hyper_parameters`` key to seed the model config, so ``sisr_meta``
         is inert there. ``global_step``/``epoch`` are read back from ``checkpoint`` itself
         (populated by Lightning before this hook runs) rather than ``self.trainer``, so the

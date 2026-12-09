@@ -329,8 +329,11 @@ class SRLightningCLI(LightningCLI):
         Re-inlining this as ``self.parser`` "for simplicity" reintroduces it.
 
         Third, the user's own arguments (``--config`` files and CLI flags) are
-        parsed again on top of the merged result, so every value they set wins
-        and the checkpoint keeps only the rest. That re-parse goes through
+        parsed again, so every value they set wins and the checkpoint keeps only
+        the rest. The re-parse starts from parser defaults plus the merged
+        checkpoint keys, **not** from the first parse's result: args are not
+        idempotent (``--trainer.callbacks+=X`` would append X a second time,
+        and Lightning rejects duplicate stateful callbacks). It goes through
         ``self.parser``, which dispatches to the subcommand like the first parse.
         """
         if not self.config.get("subcommand"):
@@ -343,18 +346,26 @@ class SRLightningCLI(LightningCLI):
         hparams = _reconstruct_ckpt_hparams(ckpt.get("hyper_parameters", {}))
         if not hparams:
             return
-        hparams = {"model": {"init_args": hparams}}
         try:
-            self.config[subcommand] = self._parser(subcommand).parse_object(
-                hparams, self.config[subcommand]
+            merged = self._parser(subcommand).parse_object(
+                {"model": {"init_args": hparams}}, self.config[subcommand]
             )
         except SystemExit:
             sys.stderr.write("Parsing of ckpt_path hyperparameters failed!\n")
             raise
+        # Fresh base: re-parsing onto the first parse's result would apply
+        # non-idempotent args twice (``--trainer.callbacks+=X`` appends X again).
+        base = self.parser.get_defaults()
+        base["subcommand"] = subcommand
+        base[subcommand] = self._parser(subcommand).get_defaults()
+        base[subcommand]["model"] = Namespace(
+            class_path=merged.model.class_path,
+            init_args=Namespace({key: merged.model.init_args[key] for key in hparams}),
+        )
         if isinstance(self._args, dict | Namespace):
-            self.config = self.parser.parse_object(self._args, self.config)
+            self.config = self.parser.parse_object(self._args, base)
         else:
-            self.config = self.parser.parse_args(self._args, namespace=self.config)
+            self.config = self.parser.parse_args(self._args, namespace=base)
 
     @staticmethod
     def subcommands() -> dict[str, set[str]]:

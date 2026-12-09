@@ -1366,7 +1366,7 @@ def _resolve_with_ckpt(subcommand: str, *args: str):
         sys.argv = saved_argv
 
 
-@pytest.mark.parametrize("subcommand", ["fit", "validate", "test", "predict"])
+@pytest.mark.parametrize("subcommand", ["fit", "validate", "test", "predict", "export"])
 def test_ckpt_path_hparams_rank_below_config_and_cli(subcommand: str, tmp_path: Path):
     """Regression (BUG-2): precedence is CLI > ``--config`` > checkpoint hparams.
 
@@ -1420,6 +1420,68 @@ def test_ckpt_path_hparams_rank_below_config_and_cli(subcommand: str, tmp_path: 
     assert (eval_config.self_ensemble, eval_config.predict_scale) == (True, 4)
     assert eval_config.crop_border == 7
     assert type(eval_config).__name__ == "MDSREvalConfig"
+
+
+_DEVICE_STATS = "lightning.pytorch.callbacks.DeviceStatsMonitor"
+
+
+@pytest.mark.parametrize("subcommand", ["fit", "test"])
+@pytest.mark.parametrize(
+    "case", ["cli_append_list_absent", "cli_append_list_present", "two_configs_yaml_append"]
+)
+def test_ckpt_path_applies_list_appends_once(subcommand: str, case: str, tmp_path: Path):
+    """Regression: with ``--ckpt_path`` every ``+=`` / ``key+:`` append lands once.
+
+    ``_parse_ckpt_path`` re-parses the user's args so they outrank the
+    checkpoint. Re-parsing onto the first parse's result applied each append
+    twice whenever no ``--config`` reset the list first, and Lightning rejects
+    duplicate stateful callbacks. The model-side list (``psnr_channels``, unset
+    by the config) starts from the checkpoint's value and gets ``Y`` once.
+    """
+    cli = _resolve("--config", str(MDSR_TEMPLATE))
+    hparams = {key: dict(value) for key, value in cli.model.hparams.items()}
+    hparams["eval_config"].update(psnr_channels=["RGB"])
+    ckpt_path = tmp_path / "mdsr.ckpt"
+    torch.save({"hyper_parameters": hparams}, ckpt_path)
+    template = yaml.safe_load(MDSR_TEMPLATE.read_text())
+    n_template_callbacks = len(template["trainer"]["callbacks"])
+    channels_arg = "--model.init_args.eval_config.init_args.psnr_channels+=Y"
+
+    if case == "cli_append_list_present":
+        configs = [MDSR_TEMPLATE]
+        extra = [f"--trainer.callbacks+={_DEVICE_STATS}", channels_arg]
+        expected_callbacks = n_template_callbacks + 1
+    else:
+        del template["trainer"]["callbacks"]
+        no_callbacks = tmp_path / "no_callbacks.yaml"
+        no_callbacks.write_text(yaml.safe_dump(template))
+        configs = [no_callbacks]
+        expected_callbacks = 1
+        if case == "cli_append_list_absent":
+            extra = [f"--trainer.callbacks+={_DEVICE_STATS}", channels_arg]
+        else:
+            overlay = tmp_path / "overlay.yaml"
+            overlay.write_text(
+                yaml.safe_dump(
+                    {
+                        "trainer": {"callbacks+": [{"class_path": _DEVICE_STATS}]},
+                        "model": {
+                            "init_args": {"eval_config": {"init_args": {"psnr_channels+": ["Y"]}}}
+                        },
+                    }
+                )
+            )
+            configs.append(overlay)
+            extra = []
+
+    config_args = [arg for path in configs for arg in ("--config", str(path))]
+    cli = _resolve_with_ckpt(subcommand, *config_args, "--ckpt_path", str(ckpt_path), *extra)
+
+    names = [type(callback).__name__ for callback in cli.trainer.callbacks]
+    assert names.count("DeviceStatsMonitor") == 1
+    assert len(cli.config[subcommand].trainer.callbacks) == expected_callbacks
+    assert len(cli.config[subcommand].config) == len(configs)
+    assert cli.model.eval_config.psnr_channels == ["RGB", "Y"]
 
 
 def test_reconstruct_ckpt_hparams_unflattens_legacy_keys():

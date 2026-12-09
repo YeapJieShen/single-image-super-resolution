@@ -499,7 +499,9 @@ then `--config` files, then those stored values: a stored key fills only a field
 nor the CLI sets, so `--model.init_args.eval_config.init_args.self_ensemble=true` or a config's
 `predict_scale` wins over whatever the checkpoint recorded. The stored dict merges onto the class
 `--config` already selected, so the subclass and every default the dict omits survive, and a
-checkpoint that predates a field still reloads with that class's default. This holds for every
+checkpoint that predates a field still reloads with that class's default. A list append such as
+`--model.init_args.eval_config.init_args.psnr_channels+=Y` on a list the config leaves unset
+therefore appends to the checkpoint's stored list. This holds for every
 subcommand that takes `--ckpt_path`, `fit` resume included; resume still restores weights,
 optimizer, scheduler, and step from the checkpoint.
 
