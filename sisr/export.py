@@ -14,8 +14,9 @@ is expected to have ``sisr`` importable and call ``processor.extract`` /
 - :class:`~sisr.processors.YChannelProcessor` (SRCNN) and
   :class:`~sisr.processors.StudioYChannelProcessor` (VDSR, DRCN; studio-range Y in and out):
   **Y -> Y only.**
-  Rebuilding RGB needs the LR image's Cb/Cr bicubic-upsampled to the SR size,
-  which this omits -- a non-Python consumer must reimplement that chroma path.
+  Rebuilding RGB needs the LR image's Cb/Cr on the SR grid (MATLAB-bicubic resized for a
+  native-LR model, centre-cropped for a pre-upsampled one), which this omits -- a non-Python
+  consumer must reimplement that chroma path.
 
 The graph carries the same provenance metadata as the checkpoint sinks, one
 field per ``metadata_props`` entry rather than one blob, because Netron renders

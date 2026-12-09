@@ -1,5 +1,6 @@
-"""Behavior tests for YChannelProcessor — Y extract + bicubic Cb/Cr stitch."""
+"""Behavior tests for YChannelProcessor — Y extract + aligned-LR Cb/Cr stitch."""
 
+import pytest
 import torch
 
 from sisr.colorspace import rgb_to_ycbcr, ycbcr_to_rgb
@@ -33,43 +34,29 @@ def test_y_channel_extract_returns_single_y_channel():
 
 
 def test_y_channel_reconstruct_same_size_roundtrips_to_lr():
-    """SRCNN-style (SR-Y same size as LR): feeding the LR's own Y back through
-    reconstruct must roundtrip to the original RGB. Same-size bicubic Cb/Cr
-    resampling is exact identity, so out == ycbcr_to_rgb(rgb_to_ycbcr(lr)) ~= lr.
-    The old assertion only checked out was in [0, 1] (always true after the
-    clamp); this pins that the stitch + inverse actually recover the input."""
-    import torch.nn.functional as F
-
+    """Feeding the LR's own Y back through reconstruct recovers the original RGB."""
     p = YChannelProcessor()
     lr = torch.rand(2, 3, 16, 16)
-    sr_y = rgb_to_ycbcr(lr)[:, 0:1]  # SR-Y is exactly the LR-Y
+    sr_y = rgb_to_ycbcr(lr)[:, 0:1]
     out = p.reconstruct(sr_y, lr)
     assert out.shape == (2, 3, 16, 16)
-    # Same-size interpolate is an exact no-op, so the whole path is a roundtrip.
-    same = F.interpolate(
-        rgb_to_ycbcr(lr)[:, 1:], size=(16, 16), mode="bicubic", align_corners=False
-    )
-    assert torch.equal(same, rgb_to_ycbcr(lr)[:, 1:])  # bicubic@same-size == identity
     # sisr.colorspace's BT.601 coefficients are full-precision (see its tests),
     # so the forward/inverse matrices are near-perfect inverses (worst-case ~1.4e-6).
     assert torch.allclose(out, lr, atol=2e-6)
 
 
-def test_y_channel_reconstruct_upscaled_stitches_bicubic_chroma():
-    """SRResNet-style (SR-Y larger than LR): the Y passes through untouched and
-    the LR Cb/Cr are bicubic-upsampled to the SR-Y size, then converted to RGB.
-    The old test asserted shape only. This re-derives the exact reconstruction
-    from the same primitives, so switching the interpolation mode/target size or
-    dropping the Y pass-through fails."""
-    import torch.nn.functional as F
-
+def test_y_channel_reconstruct_stitches_the_aligned_lr_chroma_unresampled():
+    """The Y passes through and the Cb/Cr are the (already SR-grid) LR's, untouched."""
     p = YChannelProcessor()
-    lr = torch.rand(2, 3, 8, 8)
-    sr_y = torch.rand(2, 1, 32, 32)  # 4x upscale
-    out = p.reconstruct(sr_y, lr)
-    assert out.shape == (2, 3, 32, 32)
+    lr_aligned = torch.rand(2, 3, 32, 32)
+    sr_y = torch.rand(2, 1, 32, 32)
+    out = p.reconstruct(sr_y, lr_aligned)
+    expected = ycbcr_to_rgb(torch.cat([sr_y, rgb_to_ycbcr(lr_aligned)[:, 1:]], dim=1))
+    torch.testing.assert_close(out, expected, atol=0, rtol=0)
 
-    lr_ycbcr = rgb_to_ycbcr(lr)
-    cbcr = F.interpolate(lr_ycbcr[:, 1:], size=(32, 32), mode="bicubic", align_corners=False)
-    expected = ycbcr_to_rgb(torch.cat([sr_y, cbcr], dim=1))
-    torch.testing.assert_close(out, expected, atol=1e-6, rtol=0)
+
+@pytest.mark.parametrize("lr_hw", [(8, 8), (40, 40)])
+def test_y_channel_reconstruct_rejects_lr_off_the_sr_grid(lr_hw):
+    """Resampling inside the stitch cannot tell a crop from a resize, so it refuses."""
+    with pytest.raises(ValueError, match="on the SR grid"):
+        YChannelProcessor().reconstruct(torch.rand(1, 1, 32, 32), torch.rand(1, 3, *lr_hw))

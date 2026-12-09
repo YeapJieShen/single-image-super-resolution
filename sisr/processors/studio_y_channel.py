@@ -15,8 +15,8 @@ class StudioYChannelProcessor(SRProcessor):
 
     A separate class from :class:`~sisr.processors.YChannelProcessor`, not a flag: full-range Y
     is SRCNN's frozen training space. ``extract`` (and the default ``extract_target``) give the
-    studio Y; ``reconstruct`` maps the output back to full-range Y and stitches bicubic LR
-    Cb/Cr, so the RGB's studio luma is exactly the model's output (metrics read that).
+    studio Y; ``reconstruct`` maps the output back to full-range Y and stitches the SR-grid-aligned
+    LR's Cb/Cr, so the RGB's studio luma is exactly the model's output (metrics read that).
     """
 
     def extract(self, lr_rgb: torch.Tensor) -> torch.Tensor:
@@ -24,7 +24,7 @@ class StudioYChannelProcessor(SRProcessor):
         return rgb_to_y_studio(lr_rgb)
 
     def reconstruct(self, sr_y: torch.Tensor, lr_rgb: torch.Tensor) -> torch.Tensor:
-        """Studio ``sr_y`` -> full-range Y, stitched with bicubic-upsampled LR Cb/Cr, as RGB."""
+        """Studio ``sr_y`` -> full-range Y, stitched with the aligned LR's Cb/Cr, as RGB."""
         return stitch_y(studio_y_to_full_y(sr_y), lr_rgb)
 
     @property
