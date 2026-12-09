@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import torch
-from jsonargparse import set_parsing_settings
+from jsonargparse import Namespace, set_parsing_settings
 from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import Callback, ProgressBar
 from lightning.pytorch.cli import ArgsType, LightningArgumentParser, LightningCLI
@@ -251,6 +251,8 @@ class SRLightningCLI(LightningCLI):
             SystemExit: If parsing hits jsonargparse's
                 ``prev_val.init_args`` crash on an already-``dict`` value.
         """
+        # Kept for _parse_ckpt_path, which re-applies these on top of checkpoint hparams.
+        self._args = args
         try:
             super().parse_arguments(parser, args)
         except AttributeError as e:
@@ -295,10 +297,14 @@ class SRLightningCLI(LightningCLI):
             torch.set_float32_matmul_precision(precision)
 
     def _parse_ckpt_path(self) -> None:
-        """Reload ``--ckpt_path`` hyperparameters via ``_reconstruct_ckpt_hparams`` first.
+        """Fill the fields the user left unset from ``--ckpt_path`` hyperparameters.
 
-        Duplicates ``LightningCLI._parse_ckpt_path`` with two substitutions.
-        First, ``hyper_parameters`` is rebuilt through
+        Precedence is explicit CLI values, then ``--config`` files, then the
+        checkpoint's ``training_config``/``eval_config``, for every subcommand
+        (``fit`` resume included). ``LightningCLI._parse_ckpt_path`` merges the
+        checkpoint *over* the parsed config, so a stored ``self_ensemble=False``
+        silently beat an explicit ``true``. This duplicates it with three
+        substitutions. First, ``hyper_parameters`` is rebuilt through
         :func:`_reconstruct_ckpt_hparams`, so legacy checkpoints reload rather
         than exiting.
 
@@ -321,6 +327,14 @@ class SRLightningCLI(LightningCLI):
         (``model``/``processor``, which have no default) or silently reverts a
         nested subclass field to its bare annotation, with nothing in the logs.**
         Re-inlining this as ``self.parser`` "for simplicity" reintroduces it.
+
+        Third, the user's own arguments (``--config`` files and CLI flags) are
+        parsed again, so every value they set wins and the checkpoint keeps only
+        the rest. The re-parse starts from parser defaults plus the merged
+        checkpoint keys, **not** from the first parse's result: args are not
+        idempotent (``--trainer.callbacks+=X`` would append X a second time,
+        and Lightning rejects duplicate stateful callbacks). It goes through
+        ``self.parser``, which dispatches to the subcommand like the first parse.
         """
         if not self.config.get("subcommand"):
             return
@@ -332,14 +346,26 @@ class SRLightningCLI(LightningCLI):
         hparams = _reconstruct_ckpt_hparams(ckpt.get("hyper_parameters", {}))
         if not hparams:
             return
-        hparams = {"model": {"init_args": hparams}}
         try:
-            self.config[subcommand] = self._parser(subcommand).parse_object(
-                hparams, self.config[subcommand]
+            merged = self._parser(subcommand).parse_object(
+                {"model": {"init_args": hparams}}, self.config[subcommand]
             )
         except SystemExit:
             sys.stderr.write("Parsing of ckpt_path hyperparameters failed!\n")
             raise
+        # Fresh base: re-parsing onto the first parse's result would apply
+        # non-idempotent args twice (``--trainer.callbacks+=X`` appends X again).
+        base = self.parser.get_defaults()
+        base["subcommand"] = subcommand
+        base[subcommand] = self._parser(subcommand).get_defaults()
+        base[subcommand]["model"] = Namespace(
+            class_path=merged.model.class_path,
+            init_args=Namespace({key: merged.model.init_args[key] for key in hparams}),
+        )
+        if isinstance(self._args, dict | Namespace):
+            self.config = self.parser.parse_object(self._args, base)
+        else:
+            self.config = self.parser.parse_args(self._args, namespace=base)
 
     @staticmethod
     def subcommands() -> dict[str, set[str]]:

@@ -168,9 +168,10 @@ class SRLightning(lightning.LightningModule):
         # module is built directly or via SRLightningCLI. dataclasses.asdict (not the live
         # training_config/eval_config objects) keeps it weights_only=True loadable and free
         # of the two dataclass types, which torch.load's safe-globals allowlist doesn't know.
-        # This dict is what LightningCLI._parse_ckpt_path reads back and re-parses as CLI
-        # options (model.<key>) on `--ckpt_path` reload — it must stay nested, not flattened
-        # with _flatten_hparams' '/' separator, which jsonargparse can't parse as an option name.
+        # This dict is what SRLightningCLI._parse_ckpt_path reads back on `--ckpt_path` reload,
+        # as model.<key> values ranked below --config and the CLI — it must stay nested, not
+        # flattened with _flatten_hparams' '/' separator, which jsonargparse can't parse as an
+        # option name.
         self.save_hyperparameters(
             {
                 "training_config": dataclasses.asdict(self.training_config),
@@ -1014,7 +1015,7 @@ class SRLightning(lightning.LightningModule):
 
         Public, supported Lightning hook (unlike the private ``_save_checkpoint`` the
         bare-weights ``SRWeightsCheckpoint`` callback must override instead). Adding a new
-        top-level key is safe for ``--ckpt_path`` resumption: ``LightningCLI._parse_ckpt_path``
+        top-level key is safe for ``--ckpt_path`` resumption: ``SRLightningCLI._parse_ckpt_path``
         reads only the ``hyper_parameters`` key to seed the model config, so ``sisr_meta``
         is inert there. ``global_step``/``epoch`` are read back from ``checkpoint`` itself
         (populated by Lightning before this hook runs) rather than ``self.trainer``, so the

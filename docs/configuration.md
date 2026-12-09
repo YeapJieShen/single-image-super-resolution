@@ -493,12 +493,17 @@ sisr validate --config templates/config.srresnet.template.yaml \
 `--print_config` shows which form survived: the resolved `eval_config` has a `class_path` when the
 subclass survived and a bare key/value mapping when it did not.
 
-**`--ckpt_path` preserves the subclass too.** `SRLightning` stores `eval_config` in `hparams` as a
-bare dict with no `class_path`; the CLI merges that dict, through the subcommand's own parser, onto
-the class `--config` already selected. Stored keys land as `init_args` overrides and every key the
-dict omits keeps the subclass's own default, so a checkpoint that predates a field still reloads
-with that class's default. This holds for every subcommand that takes `--ckpt_path`, `fit` resume
-included.
+**`--ckpt_path` ranks below `--config` and the CLI.** `SRLightning` stores `training_config` and
+`eval_config` in `hparams` as bare dicts with no `class_path`. Precedence is explicit CLI values,
+then `--config` files, then those stored values: a stored key fills only a field neither the config
+nor the CLI sets, so `--model.init_args.eval_config.init_args.self_ensemble=true` or a config's
+`predict_scale` wins over whatever the checkpoint recorded. The stored dict merges onto the class
+`--config` already selected, so the subclass and every default the dict omits survive, and a
+checkpoint that predates a field still reloads with that class's default. A list append such as
+`--model.init_args.eval_config.init_args.psnr_channels+=Y` on a list the config leaves unset
+therefore appends to the checkpoint's stored list. This holds for every
+subcommand that takes `--ckpt_path`, `fit` resume included; resume still restores weights,
+optimizer, scheduler, and step from the checkpoint.
 
 **Exception under SRGAN.** `SRGANLightning` types `training_config` as
 `AdversarialTrainingConfig | None` and `eval_config` as the base `SREvalConfig | None`. The

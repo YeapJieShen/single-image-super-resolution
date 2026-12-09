@@ -27,6 +27,7 @@ TEMPLATE = REPO_ROOT / "templates" / "config.srcnn.template.yaml"
 SRRESNET_TEMPLATE = REPO_ROOT / "templates" / "config.srresnet.template.yaml"
 SRGAN_TEMPLATE = REPO_ROOT / "templates" / "config.srgan.template.yaml"
 ESRGAN_TEMPLATE = REPO_ROOT / "templates" / "config.esrgan.template.yaml"
+MDSR_TEMPLATE = REPO_ROOT / "templates" / "config.mdsr.template.yaml"
 
 _ignore_random_vgg = pytest.mark.filterwarnings("ignore:.*randomly initialised.*:UserWarning")
 
@@ -1327,6 +1328,162 @@ def test_ckpt_path_preserves_eval_config_subclass_identity(
     assert cli.model.eval_config.crop_border == 7
 
 
+def _resolve_with_ckpt(subcommand: str, *args: str):
+    """Resolve ``subcommand`` through ``_parse_ckpt_path`` without running it.
+
+    ``_resolve``'s ``run=False`` never reaches ``_parse_ckpt_path``; a real run
+    needs data. Overriding ``_run_subcommand`` keeps the full parse, checkpoint
+    merge and instantiation, and skips only the ``Trainer`` call.
+    """
+    from sisr.cli import SRLightningCLI
+    from sisr.training import SRDataModule, SRLightning
+
+    class _ParseOnlyCLI(SRLightningCLI):
+        def _run_subcommand(self, subcommand: str) -> None:
+            pass
+
+    saved_argv = sys.argv
+    sys.argv = saved_argv[:1]
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=DeprecationWarning)
+            warnings.filterwarnings("ignore", message="GPU available but not used.*")
+            return _ParseOnlyCLI(
+                model_class=SRLightning,
+                datamodule_class=SRDataModule,
+                subclass_mode_model=True,
+                auto_configure_optimizers=False,
+                save_config_callback=None,
+                args=[
+                    subcommand,
+                    *args,
+                    "--trainer.accelerator=cpu",
+                    "--trainer.devices=1",
+                    "--trainer.logger=false",
+                ],
+            )
+    finally:
+        sys.argv = saved_argv
+
+
+@pytest.mark.parametrize("subcommand", ["fit", "validate", "test", "predict", "export"])
+def test_ckpt_path_hparams_rank_below_config_and_cli(subcommand: str, tmp_path: Path):
+    """Regression (BUG-2): precedence is CLI > ``--config`` > checkpoint hparams.
+
+    ``LightningCLI._parse_ckpt_path`` merged the checkpoint over the parsed
+    config, so a stored ``self_ensemble=False`` / ``predict_scale=None`` beat
+    both the YAML and explicit flags: EDSR+ silently reported plain EDSR, and
+    MDSR ``predict`` from a checkpoint could not choose a scale.
+
+    The stored checkpoint differs from every layer above it, so each assertion
+    names the layer that must win: ``round_to_uint8`` (set by the template),
+    ``self_ensemble`` (set by an overlay ``--config``), ``predict_scale`` (set
+    by the overlay and again on the CLI), and ``crop_border`` (set by no one,
+    so the checkpoint fills it).
+    """
+    cli = _resolve("--config", str(MDSR_TEMPLATE))
+    hparams = {key: dict(value) for key, value in cli.model.hparams.items()}
+    hparams["eval_config"].update(
+        round_to_uint8=False, self_ensemble=False, predict_scale=2, crop_border=7
+    )
+    ckpt_path = tmp_path / "mdsr.ckpt"
+    torch.save({"hyper_parameters": hparams}, ckpt_path)
+    overlay = tmp_path / "overlay.yaml"
+    overlay.write_text(
+        yaml.safe_dump(
+            {
+                "model": {
+                    "init_args": {
+                        "eval_config": {"init_args": {"self_ensemble": True, "predict_scale": 3}}
+                    }
+                }
+            }
+        )
+    )
+    base = ["--config", str(MDSR_TEMPLATE), "--ckpt_path", str(ckpt_path)]
+
+    eval_config = _resolve_with_ckpt(subcommand, *base).model.eval_config
+    assert (eval_config.round_to_uint8, eval_config.self_ensemble) == (True, False)
+    assert (eval_config.predict_scale, eval_config.crop_border) == (2, 7)
+
+    eval_config = _resolve_with_ckpt(subcommand, *base, "--config", str(overlay)).model.eval_config
+    assert (eval_config.self_ensemble, eval_config.predict_scale) == (True, 3)
+    assert eval_config.crop_border == 7
+
+    eval_config = _resolve_with_ckpt(
+        subcommand,
+        *base,
+        "--config",
+        str(overlay),
+        "--model.init_args.eval_config.init_args.predict_scale=4",
+    ).model.eval_config
+    assert (eval_config.self_ensemble, eval_config.predict_scale) == (True, 4)
+    assert eval_config.crop_border == 7
+    assert type(eval_config).__name__ == "MDSREvalConfig"
+
+
+_DEVICE_STATS = "lightning.pytorch.callbacks.DeviceStatsMonitor"
+
+
+@pytest.mark.parametrize("subcommand", ["fit", "test"])
+@pytest.mark.parametrize(
+    "case", ["cli_append_list_absent", "cli_append_list_present", "two_configs_yaml_append"]
+)
+def test_ckpt_path_applies_list_appends_once(subcommand: str, case: str, tmp_path: Path):
+    """Regression: with ``--ckpt_path`` every ``+=`` / ``key+:`` append lands once.
+
+    ``_parse_ckpt_path`` re-parses the user's args so they outrank the
+    checkpoint. Re-parsing onto the first parse's result applied each append
+    twice whenever no ``--config`` reset the list first, and Lightning rejects
+    duplicate stateful callbacks. The model-side list (``psnr_channels``, unset
+    by the config) starts from the checkpoint's value and gets ``Y`` once.
+    """
+    cli = _resolve("--config", str(MDSR_TEMPLATE))
+    hparams = {key: dict(value) for key, value in cli.model.hparams.items()}
+    hparams["eval_config"].update(psnr_channels=["RGB"])
+    ckpt_path = tmp_path / "mdsr.ckpt"
+    torch.save({"hyper_parameters": hparams}, ckpt_path)
+    template = yaml.safe_load(MDSR_TEMPLATE.read_text())
+    n_template_callbacks = len(template["trainer"]["callbacks"])
+    channels_arg = "--model.init_args.eval_config.init_args.psnr_channels+=Y"
+
+    if case == "cli_append_list_present":
+        configs = [MDSR_TEMPLATE]
+        extra = [f"--trainer.callbacks+={_DEVICE_STATS}", channels_arg]
+        expected_callbacks = n_template_callbacks + 1
+    else:
+        del template["trainer"]["callbacks"]
+        no_callbacks = tmp_path / "no_callbacks.yaml"
+        no_callbacks.write_text(yaml.safe_dump(template))
+        configs = [no_callbacks]
+        expected_callbacks = 1
+        if case == "cli_append_list_absent":
+            extra = [f"--trainer.callbacks+={_DEVICE_STATS}", channels_arg]
+        else:
+            overlay = tmp_path / "overlay.yaml"
+            overlay.write_text(
+                yaml.safe_dump(
+                    {
+                        "trainer": {"callbacks+": [{"class_path": _DEVICE_STATS}]},
+                        "model": {
+                            "init_args": {"eval_config": {"init_args": {"psnr_channels+": ["Y"]}}}
+                        },
+                    }
+                )
+            )
+            configs.append(overlay)
+            extra = []
+
+    config_args = [arg for path in configs for arg in ("--config", str(path))]
+    cli = _resolve_with_ckpt(subcommand, *config_args, "--ckpt_path", str(ckpt_path), *extra)
+
+    names = [type(callback).__name__ for callback in cli.trainer.callbacks]
+    assert names.count("DeviceStatsMonitor") == 1
+    assert len(cli.config[subcommand].trainer.callbacks) == expected_callbacks
+    assert len(cli.config[subcommand].config) == len(configs)
+    assert cli.model.eval_config.psnr_channels == ["RGB", "Y"]
+
+
 def test_reconstruct_ckpt_hparams_unflattens_legacy_keys():
     """Legacy '/'-flattened hyper_parameters reconstruct into nested
     training_config/eval_config dicts, lists restored from their '0'/'1'/...
@@ -1484,10 +1641,18 @@ def test_fit_resume_via_ckpt_path_is_not_just_validate_test(
     -- so a resume that silently restarts from scratch (fresh loop/step state,
     or a reinitialised model) fails this test instead of passing it merely
     because the CLI call didn't raise.
+
+    Also pins BUG-2's precedence on resume: the stored ``crop_border`` loses to
+    the config's, and the stored ``init_std``, which the config leaves unset,
+    is kept.
     """
-    config_path, ckpt_path = _build_srcnn_checkpoint(tiny_rgb_image_dir, tmp_path)
-    raw = torch.load(ckpt_path, weights_only=True, map_location="cpu")
+    config_path, built_ckpt_path = _build_srcnn_checkpoint(tiny_rgb_image_dir, tmp_path)
+    raw = torch.load(built_ckpt_path, weights_only=True, map_location="cpu")
     ckpt_step = raw["global_step"]
+    raw["hyper_parameters"]["eval_config"]["crop_border"] = 5
+    raw["hyper_parameters"]["training_config"]["init_std"] = 0.5
+    ckpt_path = tmp_path / "resume.ckpt"
+    torch.save(raw, ckpt_path)
 
     # A fresh cache_dir for the resumed run: reusing the first run's LMDB cache_dir
     # from a second Trainer in the same process trips a Windows file-lock/rebuild
@@ -1517,6 +1682,8 @@ def test_fit_resume_via_ckpt_path_is_not_just_validate_test(
 
     _assert_resume_restored_step_and_weights(restored, raw, ckpt_step)
     assert cli.trainer.global_step > ckpt_step
+    assert cli.model.eval_config.crop_border == 0
+    assert cli.model.training_config.init_std == 0.5
 
 
 def _build_srgan_checkpoint(tiny_rgb_image_dir: Path, tmp_path: Path) -> tuple[Path, Path]:
@@ -1723,16 +1890,16 @@ def test_ckpt_path_reload_survives_subclass_mode(tmp_path, monkeypatch):
 
     monkeypatch.setattr(lightning.pytorch.Trainer, "validate", _noop_validate)
 
-    # Every stored value here is one the resolved config does NOT produce:
-    # SUBCLASS_MODE_CONFIG sets example_input_shape [3, 24, 24] and selects
-    # SRResNetEvalConfig, whose crop_border default is 4. Storing the config's
-    # own values instead would make the assertions below pass with the whole
-    # merge deleted.
+    # Every stored value here is one the resolved config does NOT produce, in a
+    # field the config leaves unset (the checkpoint ranks below the config):
+    # SRResNetEvalConfig's crop_border default is 4 and init_std's is 0.01.
+    # Storing the config's own values instead would make the assertions below
+    # pass with the whole merge deleted.
     ckpt = tmp_path / "fake.ckpt"
     torch.save(
         {
             "hyper_parameters": {
-                "training_config": {"example_input_shape": [3, 32, 32]},
+                "training_config": {"init_std": 0.5},
                 "eval_config": {"crop_border": 7},
             }
         },
@@ -1765,10 +1932,7 @@ def test_ckpt_path_reload_survives_subclass_mode(tmp_path, monkeypatch):
     finally:
         sys.argv = saved_argv
     assert cli.model.eval_config.crop_border == 7
-    # A tuple, not the stored list: the merge lands on the dataclass field, whose
-    # annotation coerces it — more evidence the value came through the config
-    # machinery rather than being read off the checkpoint dict directly.
-    assert cli.model.training_config.example_input_shape == (3, 32, 32)
+    assert cli.model.training_config.init_std == 0.5
 
 
 def test_cli_supplies_the_project_progress_bar_by_default():
