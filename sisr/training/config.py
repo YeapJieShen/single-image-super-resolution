@@ -28,6 +28,7 @@ import torch
 from ..metrics.perceptual import PERCEPTUAL_METRICS
 from ..models.base import SRModel
 from ..processors.base import SRProcessor
+from ..scales import as_scales
 
 # Maps a colorspace to its sub-channel names, expanded only when separate_psnr=True;
 # single-channel entries map to () so a bare channel name is itself a legal
@@ -89,8 +90,9 @@ class SRTrainingConfig:
             contract (``PredictDataset`` has none), whereas per-paper knobs
             already live here.
 
-            **A list trains one model at several scales** (see
-            :attr:`~sisr.models.base.SRModel.multi_scale`); a one-element list is
+            **A list trains one model at several scales**, for a
+            :attr:`~sisr.models.base.SRModel.multi_scale` or ``pre_upsampled``
+            model; a one-element list is
             the same as that int and is normalised to it, so a single-scale
             config behaves identically however it is spelled.
 
@@ -264,8 +266,8 @@ class SRTrainingConfig:
         """
         if self.scale is not None and "scale" in model.hparams:
             model_scale = model.hparams["scale"]
-            mine = set(self.scale) if isinstance(self.scale, list) else {self.scale}
-            theirs = set(model_scale) if isinstance(model_scale, list | tuple) else {model_scale}
+            mine = set(as_scales(self.scale))
+            theirs = set(as_scales(model_scale))
             if mine != theirs:
                 raise ValueError(
                     f"training_config.scale={self.scale} does not match "
@@ -425,11 +427,14 @@ class SREvalConfig:
             setting. Costs 8x the forward-pass compute wherever it does apply. Default
             ``False``: byte-identical to today's single pass.
 
-        predict_scale: Which scale ``predict`` runs a
-            :attr:`~sisr.models.base.SRModel.multi_scale` model at. Prediction has no HR
-            to read the scale from, so a multi-scale model trained at several scales
-            cannot guess; it is required then and refused to be guessed. Ignored by a
-            single-scale model.
+        predict_scale: Which of the run's scales ``predict`` runs at, whatever the
+            model's input contract: the bicubic upsample of a ``pre_upsampled`` model
+            (VDSR) and the ``scale=`` of a
+            :attr:`~sisr.models.base.SRModel.multi_scale` one (MDSR) both use it
+            (see :func:`sisr.scales.predict_scale`). Prediction has no HR to read the
+            scale from, so it is required when the run lists several scales; a
+            single-scale run defaults to its one scale. Must be one of the run's
+            scales.
 
         round_to_uint8: Round each scored plane to 8-bit levels (``floor(x * 255 + 0.5)``,
             ties away from zero) on **both** SR and HR before PSNR, as the MATLAB evaluation of

@@ -22,28 +22,10 @@ import numpy as np
 import torch
 from PIL import Image
 
+from ..scales import as_scales
 from ..utils.cache import LMDBCache, LMDBCacheBuildContext
 from . import derived_cache
 from .hr_cache import CACHE_NAME, FORMAT_TAG, HEADER, compute_checksum, estimate_map_size
-
-
-def as_scales(scale: int | Sequence[int]) -> tuple[int, ...]:
-    """Normalise a dataset's ``scale`` argument to a non-empty tuple of distinct positive ints.
-
-    The one owner of what a train dataset's ``scale`` may be: a single factor, or
-    several for multi-scale training.
-
-    Raises:
-        ValueError: If it is empty, holds a non-positive or non-int entry, or repeats one.
-    """
-    scales = (scale,) if isinstance(scale, int) else tuple(scale)
-    if (
-        not scales
-        or any(not isinstance(s, int) or isinstance(s, bool) or s < 1 for s in scales)
-        or len(set(scales)) != len(scales)
-    ):
-        raise ValueError(f"scale must be a positive int or a list of distinct ones; got {scale!r}.")
-    return scales
 
 
 class SRDataset(torch.utils.data.Dataset, abc.ABC):
@@ -206,7 +188,7 @@ class HRCachedTrainDataset(SRDataset):
         # above: that cache's checksum deliberately ignores every derivation
         # parameter, so a scale-dependent plane stored there would never be
         # invalidated by a scale change. One per scale, each keyed by its own.
-        scales = [scale] if isinstance(scale, int) else list(scale)
+        scales = as_scales(scale)
         self._derived_caches: dict[int, LMDBCache] = {
             s: self._make_derived_cache(cache_dir, derived_kind, s, use_tqdm) for s in scales
         }

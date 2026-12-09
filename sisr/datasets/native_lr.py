@@ -31,9 +31,10 @@ from pathlib import Path
 
 import torch
 
+from ..scales import as_scales
 from ..utils.cache import LMDBCacheBuildContext
 from ..utils.imresize import resize
-from .base import HRCachedTrainDataset, SRDataset, as_scales
+from .base import HRCachedTrainDataset, SRDataset
 from .hr_cache import process_hr_image as _process_hr_image
 
 

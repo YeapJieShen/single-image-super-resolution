@@ -116,3 +116,32 @@ def test_predict_rgb_keeps_the_input_size():
     sr, hr_cropped = lit.predict_rgb(lr, hr)
 
     assert sr.shape == lr.shape == hr_cropped.shape
+
+
+@pytest.mark.parametrize("predict_scale", [2, 3])
+def test_a_multi_scale_run_predicts_at_its_predict_scale(predict_scale: int):
+    """BUG-1: a multi-scale pre_upsampled run upsamples by ``predict_scale`` rather than
+    refusing to pick one of its scales."""
+    sr = _lit_predicting_at(predict_scale).predict_step(torch.rand(1, 3, 8, 8), 0)
+
+    assert sr.shape[-2:] == (8 * predict_scale, 8 * predict_scale)
+
+
+def test_a_multi_scale_run_refuses_a_predict_scale_it_was_not_trained_at():
+    with pytest.raises(ValueError, match="predict_scale=4 is not one of the run's scales"):
+        _lit_predicting_at(4).predict_step(torch.rand(1, 3, 8, 8), 0)
+
+
+def test_a_multi_scale_run_without_a_predict_scale_names_the_key():
+    with pytest.raises(ValueError, match=r"model\.eval_config\.init_args\.predict_scale"):
+        _lit_predicting_at(None).predict_step(torch.rand(1, 3, 8, 8), 0)
+
+
+def _lit_predicting_at(predict_scale: int | None) -> SRLightning:
+    return SRLightning(
+        model=VDSR(depth=3, features=4),
+        processor=YChannelProcessor(),
+        training_config=VDSRTrainingConfig(scale=[2, 3]),
+        eval_config=VDSREvalConfig(ssim_channels=[], predict_scale=predict_scale),
+        optimizer=lambda params: torch.optim.SGD(params, lr=0.1),
+    )

@@ -37,6 +37,8 @@ import torch
 
 import sisr
 
+from ..scales import run_scales
+
 if TYPE_CHECKING:
     from .lightning_module import SRLightning
 
@@ -162,14 +164,17 @@ def build_metadata(
     # One resolver, shared with SRLightning's own crop-border derivation. A
     # second copy here is what let artifact provenance record a str while the
     # evaluation border recorded an int, from one config.
-    scales = module.resolved_scales(
-        f"Cannot describe a {type(model).__name__} artifact without a scale. A reader "
-        f"cannot use the file without it -- for a pre-upsampled architecture the scale "
-        f"is what they must resize the input by before feeding it"
-    )
+    scales = run_scales(module)
+    if not scales:
+        raise ValueError(
+            f"Cannot describe a {type(model).__name__} artifact without a scale. A reader "
+            f"cannot use the file without it -- for a pre-upsampled architecture the scale "
+            f"is what they must resize the input by before feeding it. Set "
+            f"training_config.scale, or use a model that declares a 'scale' hparam."
+        )
 
-    # An int for one scale (as it always was), a list for a multi-scale model.
-    scale: int | list[int] = scales[0] if len(scales) == 1 else scales
+    # An int for one scale (as it always was), a list for a multi-scale run.
+    scale: int | list[int] = scales[0] if len(scales) == 1 else list(scales)
     meta = _envelope("sr_model", global_step, epoch, monitor, monitor_value, batch_step)
     meta["model"] = {
         "class_path": class_path(model),

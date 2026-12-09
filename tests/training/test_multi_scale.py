@@ -13,6 +13,7 @@ from sisr.metrics.scoring import SRScorer, metric_tag
 from sisr.models.base import SRModel
 from sisr.models.srgan import SRDiscriminator
 from sisr.processors import RGBProcessor, RGBSignedOutputProcessor
+from sisr.scales import run_scale, run_scales
 from sisr.training import SRDataModule, SREvalConfig, SRLightning, SRTrainingConfig
 from sisr.training.callbacks import BenchmarkImageLogger
 from sisr.training.config import AdversarialTrainingConfig
@@ -89,7 +90,7 @@ def test_a_one_element_scale_list_is_the_int():
 
 def test_validate_against_compares_scales_as_sets():
     lit = _lit(scale=(4, 2, 3))  # order is free; the model's hparam is [2, 3, 4]
-    assert lit.resolved_scales() == [4, 2, 3]
+    assert run_scales(lit) == (4, 2, 3)
 
     with pytest.raises(ValueError, match="does not match"):
         _lit(model=_MultiScaleNet(scales=(2, 3)), scale=(2, 3, 4))
@@ -104,12 +105,12 @@ def test_predict_scale_must_be_a_positive_int():
             SREvalConfig(predict_scale=bad)  # type: ignore[arg-type]
 
 
-def test_resolved_scale_refuses_when_there_are_several():
+def test_run_scale_refuses_when_there_are_several():
     lit = _lit()
 
-    assert lit.resolved_scales() == [2, 3, 4]
+    assert run_scales(lit) == (2, 3, 4)
     with pytest.raises(ValueError, match="several scales"):
-        lit.resolved_scale("an artifact needs one")
+        run_scale(lit, "an artifact needs one")
 
 
 def test_a_multi_scale_model_must_be_native_lr():
