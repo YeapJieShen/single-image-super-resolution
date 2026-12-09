@@ -482,7 +482,8 @@ class SRWeightsCheckpoint(_SRCheckpointBase):
             Defaults to ``'model'`` (the SR model). Any other value saves that named
             component instead (e.g. ``'discriminator'`` for an adversarial run's
             discriminator), with metadata scoped to that component rather than the
-            generator — see the class docstring.
+            generator — see the class docstring. A name the module does not define
+            raises ``MisconfigurationException`` at setup, not at the first save.
         **kwargs: Extra keyword arguments forwarded to
             :class:`~lightning.pytorch.callbacks.ModelCheckpoint`.
     """
