@@ -38,4 +38,4 @@ def test_the_scale_fallback_pair_lives_in_exactly_one_function():
                 if _reads_hparam_scale(node):
                     holders.append(f"{path.relative_to(SISR).as_posix()}:{node.name}")
 
-    assert holders == ["training/lightning_module.py:resolved_scales"]
+    assert holders == ["scales.py:run_scales"]

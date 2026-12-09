@@ -38,7 +38,7 @@ class VDSR(SRModel):
     """
 
     #: Resolution-preserving: LR arrives already bicubic-upsampled to HR size, so there
-    #: is no scale to hand it (see ``SRModel.multi_scale``).
+    #: is no scale to hand it (see ``SRModel.scale_conditioned``).
     input_contract: ClassVar[Literal["pre_upsampled", "native_lr"]] = "pre_upsampled"
 
     def __init__(

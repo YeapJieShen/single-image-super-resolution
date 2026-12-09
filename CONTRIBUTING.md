@@ -120,8 +120,8 @@ trains one network needs no new module.
    `input_contract` class var and `variant_tag` property, and optionally
    `reset_parameters(**kwargs)` for a paper-faithful init. Normalize sequence
    hyperparameters (kernel sizes, filter counts) with `as_int_tuple`, as every existing
-   architecture does. A model that serves several scales sets `multi_scale = True` and takes
-   `forward(x, scale=...)`.
+   architecture does. A model whose `forward` takes the scale (per-scale heads, as in MDSR) sets
+   `scale_conditioned = True` and takes `forward(x, scale=...)`.
 2. Add `<Arch>TrainingConfig` / `<Arch>EvalConfig` with the paper's defaults, copying the
    shape of `sisr/models/srcnn/config.py`.
 3. Pick a processor (`RGBProcessor`, `RGBSignedOutputProcessor`, `YChannelProcessor`,

@@ -44,9 +44,10 @@ import numpy as np
 import torch
 
 from ..colorspace import rgb_to_y_studio
+from ..scales import as_scales
 from ..utils.cache import LMDBCacheBuildContext
 from ..utils.imresize import resize, resize_float, resize_window
-from .base import HRCachedTrainDataset, SRDataset, as_scales
+from .base import HRCachedTrainDataset, SRDataset
 from .derived_cache import modcrop as _modcrop
 from .derived_cache import modcrop_extent as _modcrop_extent
 from .hr_cache import process_hr_image as _process_hr_image

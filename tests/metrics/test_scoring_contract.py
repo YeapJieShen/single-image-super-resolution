@@ -171,7 +171,7 @@ def test_crop_rejects_a_negative_border_forced_past_config_validation():
     from sisr.training import SREvalConfig
 
     cfg = SREvalConfig(crop_border=0)
-    cfg.crop_border = -4  # what _resolved_scale would have written for scale=-4
+    cfg.crop_border = -4  # what the run-scale resolver would have written for scale=-4
     scorer = SRScorer(cfg)
     with pytest.raises(ValueError, match="crop_border"):
         scorer.crop(torch.zeros(1, 3, 32, 32))

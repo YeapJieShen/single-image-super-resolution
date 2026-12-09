@@ -382,7 +382,7 @@ def test_build_metadata_refuses_an_artifact_that_cannot_state_its_scale():
 
 
 def test_artifact_scale_is_an_int_whatever_the_hparam_holds():
-    """`_resolved_scale` coerced with int(); build_metadata's copy did not. The
+    """The run-scale resolver coerced with int(); build_metadata's copy did not. The
     same fact, recorded two ways from one run: a str in artifact provenance and
     an int in the evaluation crop border.
 
@@ -414,16 +414,18 @@ def test_both_scale_paths_are_the_same_function():
     import sisr.training.metadata as metadata
 
     src = inspect.getsource(metadata.build_metadata)
-    assert "resolved_scale" in src, "build_metadata must call the shared resolver"
+    assert "run_scales" in src, "build_metadata must call the shared resolver"
     assert 'hparams.get("scale")' not in src, "build_metadata still re-derives the scale"
 
 
-def test_resolved_scale_is_public_api():
-    """It gains a second module as a caller, so the underscore has to go --
-    a private helper with an outside caller is how a helper quietly becomes
-    unchangeable."""
-    assert hasattr(SRLightning, "resolved_scale")
-    assert not hasattr(SRLightning, "_resolved_scale")
+def test_scale_resolution_lives_in_sisr_scales_not_on_the_module():
+    """One module owns "which scale"; SRLightning carries no second copy."""
+    import sisr.scales
+
+    for name in ("as_scales", "run_scales", "run_scale", "predict_scale"):
+        assert hasattr(sisr.scales, name)
+    for name in ("resolved_scale", "resolved_scales", "_scales_or_empty", "_predict_scale"):
+        assert not hasattr(SRLightning, name)
 
 
 def test_class_path_is_public_api():

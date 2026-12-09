@@ -25,6 +25,7 @@ from ..losses import SRLoss
 from ..metrics.scoring import Scores, SRScorer, expected_tags, metric_tag
 from ..models.base import SRModel, SRModelOutput, unwrap_primary
 from ..processors import SRProcessor
+from ..scales import predict_scale, run_scale, run_scales
 from ..utils.imresize import resize as _matlab_resize
 from .config import SREvalConfig, SRTrainingConfig
 from .metadata import build_metadata
@@ -112,9 +113,9 @@ class SRLightning(lightning.LightningModule):
         # every artifact's sisr_meta must record the number actually used.
         # With several scales there is no one border: it stays None and the scorer takes
         # each sample's own scale (see SRScorer.crop).
-        if self.eval_config.crop_border is None and len(self._scales_or_empty()) <= 1:
-            self.eval_config.crop_border = self.resolved_scale(
-                "eval_config.crop_border is None (derive the border from the scale)"
+        if self.eval_config.crop_border is None and len(run_scales(self)) <= 1:
+            self.eval_config.crop_border = run_scale(
+                self, "eval_config.crop_border is None (derive the border from the scale)"
             )
         # The scoring path's one owner: crop, colorspace split, both
         # reductions and the tag grammar. BenchmarkImageLogger uses this
@@ -127,11 +128,12 @@ class SRLightning(lightning.LightningModule):
         self.lr_scheduler = lr_scheduler
 
         self.training_config.validate_against(self.model, self.processor)
-        if model.multi_scale and model.input_contract != "native_lr":
+        if model.scale_conditioned and model.input_contract != "native_lr":
             raise ValueError(
-                f"{type(model).__name__}.multi_scale=True needs input_contract='native_lr': a "
-                f"{model.input_contract!r} model sees LR already on the HR grid, so there is no "
-                f"scale to hand it (and its batches may mix scales)."
+                f"{type(model).__name__}.scale_conditioned=True needs "
+                f"input_contract='native_lr': a {model.input_contract!r} model sees LR "
+                f"already on the HR grid, so there is no scale to hand it (and its batches "
+                f"may mix scales)."
             )
 
         if isinstance(self.criterion, SRLoss):
@@ -318,7 +320,7 @@ class SRLightning(lightning.LightningModule):
         # unset (e.g. a bare SRTrainingConfig()) -- only skip the check when BOTH are
         # absent. Falling back keeps this from silently no-opping for exactly the
         # native_lr construction several existing tests use.
-        scales = self._scales_or_empty()
+        scales = run_scales(self)
         if not scales:
             return
         expected = [(lr_hw[0] * s, lr_hw[1] * s) for s in scales]
@@ -522,7 +524,7 @@ class SRLightning(lightning.LightningModule):
                 regardless of the config. Only the primary is ensembled, so the result
                 is a bare tensor even for a model returning an ``SRModelOutput``.
             scale: The batch's upscaling factor. Handed to the model as ``scale=`` iff it is
-                :attr:`~sisr.models.base.SRModel.multi_scale`, ignored otherwise.
+                :attr:`~sisr.models.base.SRModel.scale_conditioned`, ignored otherwise.
 
         Returns:
             ``(sr_model_out, sr_rgb)`` — raw model output in the model IO
@@ -535,11 +537,11 @@ class SRLightning(lightning.LightningModule):
             self._compiled if self.training and self._compiled is not None else self.model
         )
         model_fn: Callable[..., Any]
-        if self.model.multi_scale:
+        if self.model.scale_conditioned:
             if scale is None:
                 raise ValueError(
-                    f"{type(self.model).__name__} is multi_scale and needs the batch's scale, "
-                    f"but none was given."
+                    f"{type(self.model).__name__} is scale_conditioned and needs the batch's "
+                    f"scale, but none was given."
                 )
             model_fn = functools.partial(compiled_or_eager, scale=scale)
         else:
@@ -629,7 +631,7 @@ class SRLightning(lightning.LightningModule):
             lr_img,
             need_sr_rgb=need_sr_rgb,
             self_ensemble=self_ensemble,
-            scale=self._batch_scale(lr_img, hr_img) if self.model.multi_scale else None,
+            scale=self._batch_scale(lr_img, hr_img) if self.model.scale_conditioned else None,
         )
         hr_hw, sr_hw = hr_img.shape[-2:], unwrap_primary(sr_model_out).shape[-2:]
         if hr_hw[0] < sr_hw[0] or hr_hw[1] < sr_hw[1]:
@@ -1087,13 +1089,13 @@ class SRLightning(lightning.LightningModule):
             otherwise the same batch resized to ``(B, 3, H*scale, W*scale)``.
 
         Raises:
-            ValueError: Via :meth:`resolved_scale`, if the model's
-                upscaling factor cannot be determined (neither
-                ``training_config.scale`` nor a model ``scale`` hparam is set).
+            ValueError: Via :func:`~sisr.scales.predict_scale`, if no predict scale
+                can be determined (no scale at all, or several without
+                ``eval_config.predict_scale``).
         """
         if self.model.input_contract != "pre_upsampled":
             return lr_img
-        scale = self.resolved_scale("predict-time upsample for a 'pre_upsampled' input_contract")
+        scale = predict_scale(self)
         device, dtype = lr_img.device, lr_img.dtype
         upsampled = []
         for img in lr_img.detach().cpu():
@@ -1110,8 +1112,8 @@ class SRLightning(lightning.LightningModule):
         """Run the HR-free inference pipeline: upsample -> extract -> model -> reconstruct.
 
         Self-ensembles (8 forward passes, averaged) when ``eval_config.self_ensemble`` is
-        ``True`` — see :meth:`_forward_lr`. A multi-scale model predicts at
-        ``eval_config.predict_scale`` (see :meth:`_predict_scale`).
+        ``True`` — see :meth:`_forward_lr`. The upsample and the ``scale=`` handed to a
+        scale-conditioned model both come from :func:`~sisr.scales.predict_scale`.
 
         Shares :meth:`_forward_lr` with :meth:`_forward_sr` (the pipeline
         backing :meth:`_step` / :meth:`predict_rgb`) — the same colorspace
@@ -1146,87 +1148,9 @@ class SRLightning(lightning.LightningModule):
         _, sr_rgb = self._forward_lr(
             batch,
             self_ensemble=self.eval_config.self_ensemble,
-            scale=self._predict_scale() if self.model.multi_scale else None,
+            scale=predict_scale(self) if self.model.scale_conditioned else None,
         )
         return sr_rgb
-
-    def _predict_scale(self) -> int:
-        """The scale a multi-scale model predicts at: ``predict_scale``, else its only scale.
-
-        Raises:
-            ValueError: If the run has several scales and ``predict_scale`` is unset --
-                prediction has no HR to read the scale off, and guessing one would
-                silently return the wrong size.
-        """
-        if self.eval_config.predict_scale is not None:
-            return self.eval_config.predict_scale
-        scales = self.resolved_scales()
-        if len(scales) > 1:
-            raise ValueError(
-                f"{type(self.model).__name__} is multi_scale and was configured for scales "
-                f"{scales}; predict has no HR to read the scale from, so set "
-                f"model.eval_config.init_args.predict_scale to one of them."
-            )
-        return scales[0]
-
-    def resolved_scales(self, why: str = "a scale is needed") -> list[int]:
-        """The run's upscaling factors, from the training config or the model.
-
-        The single implementation of the resolution -- ``training_config.scale``, else the
-        model's ``scale`` hparam, else raise -- shared by the crop border, the input-contract
-        check and artifact provenance, so all of them see the same ``int`` factors.
-
-        Args:
-            why: What needed the scale, for the error message.
-
-        Returns:
-            The factors in the order configured: one for a single-scale run, always
-            ``int`` -- a model hparam is free-form and is not otherwise type-checked.
-
-        Raises:
-            ValueError: If neither ``training_config.scale`` nor the model's own
-                ``scale`` hparam is set, so there is nothing to derive from.
-        """
-        scale = self.training_config.scale
-        if scale is None:
-            scale = self.model.hparams.get("scale")
-        if scale is None:
-            raise ValueError(
-                f"{why}, but no scale is available: set training_config.scale, or use a "
-                f"model that declares a 'scale' hparam, or set the value explicitly."
-            )
-        return [int(s) for s in scale] if isinstance(scale, list | tuple) else [int(scale)]
-
-    def _scales_or_empty(self) -> list[int]:
-        """:meth:`resolved_scales`, or ``[]`` when the run states none (some checks then skip)."""
-        try:
-            return self.resolved_scales()
-        except ValueError:
-            return []
-
-    def resolved_scale(self, why: str) -> int:
-        """The run's one upscaling factor -- :meth:`resolved_scales` for a single-scale run.
-
-        Public because other modules call it (a private helper with an outside caller
-        is one nobody dares change).
-
-        Args:
-            why: What needed the scale, for the error message.
-
-        Returns:
-            The factor, always an ``int``.
-
-        Raises:
-            ValueError: If no scale is available, or the run has several: what needs *one*
-                scale (an artifact filename, a crop border) cannot be answered.
-        """
-        scales = self.resolved_scales(why)
-        if len(scales) > 1:
-            raise ValueError(
-                f"{why}, but this run trains at several scales {scales} and has no single "
-                f"one. Pick a scale explicitly."
-            )
-        return scales[0]
 
     @staticmethod
     def _param_groups_from_layer_lrs(

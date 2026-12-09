@@ -27,6 +27,7 @@ from ..losses import AdversarialLoss
 from ..models.base import SRModel, unwrap_primary
 from ..models.srgan import AdversarialDiscriminator, SRGANEvalConfig, SRGANTrainingConfig
 from ..processors import SRProcessor
+from ..scales import run_scales
 from .config import AdversarialTrainingConfig, SREvalConfig
 from .lightning_module import SRLightning
 from .metadata import build_metadata, class_path
@@ -143,10 +144,10 @@ class SRGANLightning(SRLightning):
                 f"adversarial_weight and d_steps_per_g_step off it on every step."
             )
 
-        if len(self._scales_or_empty()) > 1:
+        if len(scales := run_scales(self)) > 1:
             raise ValueError(
                 f"SRGANLightning trains at one scale, but the run lists "
-                f"{self._scales_or_empty()}. Ledig et al.'s SRGAN is single-scale; "
+                f"{list(scales)}. Ledig et al.'s SRGAN is single-scale; "
                 f"multi-scale training is not wired through the adversarial step. Set "
                 f"model.training_config.init_args.scale to one scale."
             )

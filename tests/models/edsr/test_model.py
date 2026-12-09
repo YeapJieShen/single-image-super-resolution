@@ -15,7 +15,7 @@ def test_forward_upscales_by_scale(scale):
     out = _net(scale)(torch.rand(2, 3, 5, 6))
 
     assert out.shape == (2, 3, 5 * scale, 6 * scale)
-    assert EDSR.input_contract == "native_lr" and EDSR.multi_scale is False
+    assert EDSR.input_contract == "native_lr" and EDSR.scale_conditioned is False
 
 
 def test_upsampler_stages_follow_the_scale():

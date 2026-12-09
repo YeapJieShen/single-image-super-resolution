@@ -15,7 +15,7 @@ def test_forward_upscales_by_scale(scale):
     out = _net(scale=scale)(torch.rand(2, 3, 6, 7))
 
     assert out.shape == (2, 3, 6 * scale, 7 * scale)
-    assert RRDBNet.input_contract == "native_lr" and RRDBNet.multi_scale is False
+    assert RRDBNet.input_contract == "native_lr" and RRDBNet.scale_conditioned is False
 
 
 def test_there_is_no_batch_norm_anywhere():

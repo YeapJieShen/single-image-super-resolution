@@ -20,6 +20,7 @@ import yaml
 from PIL import Image
 
 from sisr import artifacts
+from sisr.scales import predict_scale
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = REPO_ROOT / "templates" / "config.srcnn.template.yaml"
@@ -848,12 +849,11 @@ _TINY_MODEL_ARGS: dict[str, dict] = {
 # A multi-scale template predicts at a non-first scale, so a stage that silently
 # falls back to the first scale is caught.
 _MULTI_SCALE_PREDICT_SCALE = 3
-_BUG_1 = "BUG-1: predict ignores predict_scale for a multi-scale pre_upsampled run"
 _BUG_6 = "BUG-6: export traces a multi-scale model at its first scale and records the scale list"
 # Known bugs per template, with the exceptions they raise; each fix removes its entry.
 _TEMPLATE_BUGS: dict[str, tuple[tuple[type[Exception], ...], list[str]]] = {
     "config.mdsr.template.yaml": ((AssertionError,), [_BUG_6]),
-    "config.vdsr.template.yaml": ((ValueError, AssertionError), [_BUG_1, _BUG_6]),
+    "config.vdsr.template.yaml": ((AssertionError,), [_BUG_6]),
 }
 
 
@@ -956,7 +956,7 @@ def test_template_lifecycle(template_path: Path, tmp_path: Path):
     _run_cli(["test", *config, *ckpt])
     cli = _run_cli(["predict", *config, *ckpt])
 
-    scale = cli.model.eval_config.predict_scale or cli.model.resolved_scale("smoke test")
+    scale = predict_scale(cli.model)
     (prediction,) = (tmp_path / "predictions").glob("*.png")
     with Image.open(prediction) as image:
         assert image.size == (12 * scale, 12 * scale)

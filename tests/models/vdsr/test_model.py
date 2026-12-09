@@ -21,7 +21,7 @@ def test_forward_preserves_shape_and_returns_a_bare_tensor(c):
     out = _model(c=c)(x)
 
     assert out.shape == x.shape and not isinstance(out, SRModelOutput)
-    assert VDSR.input_contract == "pre_upsampled" and VDSR.multi_scale is False
+    assert VDSR.input_contract == "pre_upsampled" and VDSR.scale_conditioned is False
 
 
 def test_the_global_residual_adds_the_input_to_the_prediction():

@@ -194,12 +194,14 @@ A figure is comparable only to one computed under the same switches.
 
 ### Multi-scale models and self-ensemble
 
-A multi-scale model (`VDSR`, `MDSR`, any model with `multi_scale = True`) trains one set of
+A multi-scale run (the `VDSR` and `MDSR` templates) trains one set of
 weights for several factors: set `training_config.scale: [2, 3, 4]` and a scale is drawn per patch
 or batch. Validation then runs once per scale and logs `psnr/val/Y/x2`, `psnr/val/Y/x3`, ...;
 the plain tags (`psnr/val/Y`) are the **mean over the scales**, which is a monitor for
 checkpointing and not a paper number. `eval_config.predict_scale` selects the scale `sisr predict`
-runs at, and is required when a multi-scale model has several scales.
+runs at, and is required when the run has several scales. Only a model with
+`scale_conditioned = True` (`MDSR`) takes the scale in `forward`; a `pre_upsampled` model
+(`VDSR`) sees the input bicubic-upsampled by it instead.
 
 `eval_config.self_ensemble: true` averages the model's output over its eight flip/rotation
 variants at **test and predict time only**, never during training or fit-time validation. It costs
