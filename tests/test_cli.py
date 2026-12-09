@@ -848,16 +848,12 @@ _TINY_MODEL_ARGS: dict[str, dict] = {
 # A multi-scale template predicts at a non-first scale, so a stage that silently
 # falls back to the first scale is caught.
 _MULTI_SCALE_PREDICT_SCALE = 3
-_PROBE_BUG = (
-    "NEW: the test-stage probe unpacks a yield_is_grey (lr, hr, is_grey) sample as (lr, hr)"
-)
 _BUG_1 = "BUG-1: predict ignores predict_scale for a multi-scale pre_upsampled run"
 _BUG_6 = "BUG-6: export traces a multi-scale model at its first scale and records the scale list"
 # Known bugs per template, with the exceptions they raise; each fix removes its entry.
 _TEMPLATE_BUGS: dict[str, tuple[tuple[type[Exception], ...], list[str]]] = {
-    "config.drcn.template.yaml": ((ValueError,), [_PROBE_BUG]),
-    "config.mdsr.template.yaml": ((ValueError, AssertionError), [_PROBE_BUG, _BUG_6]),
-    "config.vdsr.template.yaml": ((ValueError, AssertionError), [_PROBE_BUG, _BUG_1, _BUG_6]),
+    "config.mdsr.template.yaml": ((AssertionError,), [_BUG_6]),
+    "config.vdsr.template.yaml": ((ValueError, AssertionError), [_BUG_1, _BUG_6]),
 }
 
 

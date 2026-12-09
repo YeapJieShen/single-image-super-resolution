@@ -129,7 +129,7 @@ def _sample_zero(dataset: Any) -> Any:
             a real ``num_workers=0`` read already would.
 
     Returns:
-        ``dataset[0]`` — an ``(lr, hr)`` tuple, or a bare LR tensor for
+        ``dataset[0]`` — an ``(lr, hr)`` or ``(lr, hr, is_grey)`` tuple, or a bare LR tensor for
         :class:`~sisr.datasets.predict.PredictDataset`.
     """
     try:
@@ -199,7 +199,8 @@ def probe_pair(dm: Any) -> Iterator[ProbeResult]:
         sample = None
         if probe is not None:
             source, dataset = probe
-            lr, hr = _sample_zero(dataset)
+            # An eval set with yield_is_grey=True adds a third is_grey element.
+            lr, hr = _sample_zero(dataset)[:2]
             sample = ProbeSample(source, dataset, lr, hr)
         yield ProbeResult(sample, dm)
     finally:

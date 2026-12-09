@@ -198,6 +198,26 @@ def test_dataset_priority_is_train_then_val_then_test(datasets, expected):
         assert probe.sample.source == expected
 
 
+class _GreyFlagDataset:
+    """An eval set with ``yield_is_grey=True``: ``(lr, hr, is_grey)``, as DRCN/MDSR/VDSR ship."""
+
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, bool]:
+        return torch.zeros(3, 4, 4), torch.zeros(3, 8, 8), False
+
+
+@pytest.mark.parametrize("source", ["val_dataset", "test_datasets"])
+def test_probe_accepts_an_eval_sample_carrying_is_grey(source):
+    """``sisr validate``/``test`` probe the eval set, which may yield a third element."""
+    ds = _GreyFlagDataset()
+    dm = _DM(**{source: {"Set5": ds} if source == "test_datasets" else ds})
+
+    with probe_pair(dm) as probe:
+        assert probe.sample is not None
+        assert probe.sample.source == source
+        assert probe.sample.lr.shape == (3, 4, 4)
+        assert probe.sample.hr.shape == (3, 8, 8)
+
+
 def test_a_datamodule_with_no_probeable_dataset_yields_no_sample():
     """A predict-only run, or a foreign datamodule, is 'nothing to probe' — not an error."""
     with probe_pair(_DM()) as probe:
