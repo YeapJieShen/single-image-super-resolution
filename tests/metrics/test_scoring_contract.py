@@ -3,9 +3,8 @@
 Nothing else pins what ``validation_step`` *emits* — the existing metric tests
 each check one property (a reduction, a routing, a key set) but none fixes the
 tag grammar and the numbers together. That makes the scoring path safe to
-"tidy" and silently renumber, which is exactly the hazard trap 2 describes:
-a figure is comparable only to one computed the same way, and nothing here
-would have noticed the difference.
+"tidy" and silently renumber: a figure is comparable only to one computed the
+same way, and nothing here would have noticed the difference.
 
 Two deliberate design choices:
 
@@ -151,8 +150,7 @@ def test_the_two_ssim_conventions_genuinely_differ():
 
     If `ssim_impl` silently stopped being honoured, both tables above would
     still pass once regenerated — they would just be the same numbers twice.
-    Trap 2 in miniature: same tag, different meaning, no way to tell them apart
-    after the fact.
+    Same tag, different meaning, no way to tell them apart after the fact.
     """
     wang, daala = score("wang"), score("daala")
     for tag in (t for t in wang if t.startswith("ssim/")):

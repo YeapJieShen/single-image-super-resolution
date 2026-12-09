@@ -240,8 +240,8 @@ class SRLightningCLI(LightningCLI):
         With no prior value it parses fine -- which is exactly the documented
         ``sisr predict`` workflow overriding ``predict_dataset``.
 
-        **Catch the failure, do not pre-scan.** An earlier guard rejected every
-        whole-dict override of these fields and broke that working case.
+        **Catch the failure, do not pre-scan.** A pre-scan would reject every
+        whole-dict override of these fields, including that working case.
 
         Args:
             parser: The top-level parser (unchanged, passed through).

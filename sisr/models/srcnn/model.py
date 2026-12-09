@@ -190,11 +190,6 @@ class SRCNN(SRModel):
     ) -> torch.Tensor:
         """Forward pass: feature extraction -> non-linear mapping -> reconstruction.
 
-        clamp_output is a direct-call convenience for offline inference: the
-        SRLightning training and validation paths always call model(x) without
-        it, so clamping only takes effect on direct model(x, clamp_output=True)
-        calls used to clip the raw output into a displayable range.
-
         Args:
             x: Input tensor, shape ``(B, num_channels, H, W)``.
             clamp_output: Whether to clamp the output to clamp_minmax. Only

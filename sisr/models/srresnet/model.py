@@ -64,8 +64,7 @@ class SRUpsampleBlock(torch.nn.Module):
     the conv loses is multiplied by ``scale`` in the output. It does not have to
     be the literal string ``'same'`` -- ``p == (kernel_size - 1) // 2`` is the
     same map for an odd kernel -- and :class:`SRResNet` enforces exactly that
-    before constructing one. This used to hardcode ``'same'`` and ignore the
-    ``padding`` its parent recorded.
+    before constructing one.
 
     Args:
         channels: Input channel count.
@@ -201,10 +200,6 @@ class SRResNet(SRModel):
         shape error or -- worse -- succeeds and returns a map that is no longer
         ``scale`` times the input.
 
-        Measured on the paper's kernels before this check existed:
-        ``padding=0`` raised from the residual skip, and ``padding=1`` silently
-        turned a 24x24 input into 30x30 at ``scale=2``.
-
         The rule is shape-preservation, not the literal string ``'same'``, so
         ``padding=1`` with all-3 kernels stays legal.
 
@@ -270,11 +265,6 @@ class SRResNet(SRModel):
         clamp_minmax: tuple[float, float] = (-1.0, 1.0),
     ) -> torch.Tensor:
         """Forward pass: head -> residual blocks -> upsample -> tail.
-
-        clamp_output is a direct-call convenience for offline inference: the
-        SRLightning training and validation paths always call model(x) without
-        it, so clamping only takes effect on direct model(x, clamp_output=True)
-        calls used to clip the raw output into a displayable range.
 
         Args:
             x: Input tensor, shape ``(B, in_out_channels, H, W)``.

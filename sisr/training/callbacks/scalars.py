@@ -20,11 +20,10 @@ class GradNormLogger(Callback):
 
     Args:
         every_n_batches (int): Compute and log every *n* batches. Defaults to
-            ``100``. The unit is in the name deliberately: Lightning's own
-            callbacks do the same (``every_n_train_steps``, ``every_n_epochs``),
-            and the old name was a homonym of ``Trainer.log_every_n_steps``,
-            which means something else — the metric *flush* cadence. Batches
-            also make the setting mean one thing under both automatic and manual
+            ``100``. Named for its unit, following Lightning's own
+            ``every_n_*`` callback arguments; distinct from
+            ``Trainer.log_every_n_steps``, the metric *flush* cadence. Batches
+            make the setting mean one thing under both automatic and manual
             optimization, and match the axis the emitted scalar is plotted on.
             See :func:`_logger_step`.
     """
@@ -40,8 +39,7 @@ class GradNormLogger(Callback):
 
         Per-parameter norms are stacked and reduced with a single
         ``torch.linalg.vector_norm`` call so only one ``.item()`` forces a
-        GPU sync, instead of one per parameter (the previous per-parameter
-        ``.item()`` accumulation loop).
+        GPU sync, instead of one per parameter.
 
         Args:
             trainer: The trainer instance.
@@ -156,13 +154,9 @@ class WeightHistogramLogger(Callback):
             axis they are written on — see :func:`_logger_step`. Named for its
             unit, following Lightning's own ``every_n_*`` callback arguments.
             Defaults to ``10000``. Histograms dominate event-file size, and
-            one is written per tracked parameter on every cadence hit — at
-            the templates' 1M-step schedule the old default of ``100`` was
-            ~10k writes per parameter (multi-GB event files) despite never
-            having been exercised at that scale (neither tracked template
-            wires this callback). ``10000`` drops that to ~100
-            writes per parameter, still enough to see the weight-drift
-            trend across a full run.
+            one is written per tracked parameter on every cadence hit; at
+            the templates' 1M-step schedule ``10000`` gives ~100 writes per
+            parameter, enough to see the weight-drift trend across a full run.
     """
 
     def __init__(self, every_n_batches: int = 10000):

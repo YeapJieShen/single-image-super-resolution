@@ -89,7 +89,6 @@ _MODEL_MEMBER = "niqe_release/modelparameters.mat"
 MODEL_SHA256 = "fa2aa4d12dd9595c3fb6bf8b4e1a15c79d5d1469238d0901c88dead195be578d"
 
 BLOCK_SIZE = 96
-_FEATURES_PER_SCALE = 18
 
 # MATLAB rgb2gray: the first row of inv(YIQ-from-RGB), i.e. not 0.299/0.587/0.114.
 _RGB2GRAY = (0.298936021293775, 0.587043074451121, 0.114020904255103)

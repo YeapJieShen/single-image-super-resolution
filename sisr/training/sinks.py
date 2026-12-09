@@ -5,7 +5,7 @@ do is the writes a callback makes to one logger's *client* (an image strip, a pe
 scalar). :class:`MetricSink` is that seam: :func:`sinks_from` returns one sink per attached
 logger that has one, so a callback writes through the list instead of branching on logger
 types. Callers stamp ``step`` with :func:`~sisr.training.callbacks._common._logger_step`
-and pass it in unchanged -- a sink never reads a step counter itself (trap 10).
+and pass it in unchanged -- a sink never reads a step counter itself.
 
 ``mlflow`` is imported inside :func:`_mlflow` only, so nothing here, nor anything that
 imports :mod:`sisr.training`, pays for it or needs the ``[mlflow]`` extra unless MLflow is

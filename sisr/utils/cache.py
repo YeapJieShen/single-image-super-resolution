@@ -183,8 +183,7 @@ class LMDBCacheBuildContext:
 
         pbar = tqdm(total=n_items, desc=desc, unit="item") if self.use_tqdm else None
 
-        # finally, not the success path: an exception used to leave the bar
-        # open, which corrupts every subsequent line of terminal output.
+        # Close in finally: an open bar corrupts all later terminal output.
         try:
             # <= 1 effective worker: skip the pool. Its spawn/import cost, plus
             # the hazard of nesting one inside a test/xdist worker, isn't worth

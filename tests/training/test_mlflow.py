@@ -103,7 +103,7 @@ def test_the_strip_lands_on_mlflow_at_the_same_step_tensorboard_gets_it(tmp_path
     tb_step = tb_experiment.add_image.call_args.kwargs["global_step"]
     artifacts = [a.path for a in ml.experiment.list_artifacts(ml.run_id, "benchmark/Set5")]
     assert tb_step == 200
-    assert artifacts == ["benchmark/Set5/baby_step200.png"]  # not _step400: trap 10
+    assert artifacts == ["benchmark/Set5/baby_step200.png"]  # logger step, not optimizer step
     scalars = _metrics(ml)
     key = "per_image/Set5/psnr/RGB/baby"
     assert scalars[key] == [(200, scalars[key][0][1])]
