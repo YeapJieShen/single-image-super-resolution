@@ -850,8 +850,7 @@ _TINY_MODEL_ARGS: dict[str, dict] = {
 # falls back to the first scale is caught.
 _MULTI_SCALE_PREDICT_SCALE = 3
 # Known bugs per template, with the exceptions they raise; each fix removes its entry.
-_TEMPLATE_BUGS: dict[str, tuple[tuple[type[Exception], ...], list[str]]] = {
-}
+_TEMPLATE_BUGS: dict[str, tuple[tuple[type[Exception], ...], list[str]]] = {}
 
 
 def _lifecycle_param(template_path: Path) -> object:
