@@ -177,6 +177,10 @@ Three of these break existing setups. Nothing is released yet, so they break no 
 - **SRCNN rejects even kernel sizes**, which silently misaligned HR and SR (#297).
 - **The adversarial batch-count log honours `d_steps_per_g_step`** (#299).
 - **Benchmark image filenames are right on a partial last batch** (#303).
+- **The MLflow tests pass with the extra installed, and CI now runs them** (#291). SQLAlchemy
+  2.1's `noload` deprecation warning from MLflow's sqlite store is ignored, and each test
+  restores the tracking URI that `MLFlowLogger` sets process-wide, which had sent the
+  live-server test to the refused `./mlruns` file store.
 
 - **An SRCNN artifact recorded no scale**, so a published file could not say what it
   upscales. SRCNN takes an already-upsampled input, so its scale lives on the dataset

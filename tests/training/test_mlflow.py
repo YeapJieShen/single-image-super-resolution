@@ -1,6 +1,7 @@
 """MLflow as a second sink: lazy import, scalar fan-out, image artifacts, model registry."""
 
 import functools
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -8,7 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 import torch
 
-mlflow = pytest.importorskip("mlflow")  # CI installs `.[dev]` only; the extra is opt-in
+mlflow = pytest.importorskip("mlflow")  # the extra is opt-in; CI's `mlflow` job installs it
 
 import lightning  # noqa: E402
 from lightning.pytorch.loggers import MLFlowLogger, TensorBoardLogger  # noqa: E402
@@ -20,6 +21,27 @@ from sisr.training import SREvalConfig, SRLightning, SRTrainingConfig  # noqa: E
 from sisr.training.callbacks import BenchmarkImageLogger  # noqa: E402
 from sisr.training.sinks import MLflowSink, TensorBoardSink, sinks_from  # noqa: E402
 from tests.training.test_callbacks import _ignore_gpu_warning, _run_tiny_fit  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _restore_mlflow_tracking_uri():
+    """Undo the process-wide tracking URI that ``MLFlowLogger.experiment`` sets.
+
+    Lightning's logger calls ``mlflow.set_tracking_uri``, which sets a module global *and*
+    ``os.environ["MLFLOW_TRACKING_URI"]``. Left alone, one test's temp sqlite URI leaks into
+    every later test (and into any ``MLFlowLogger()`` defaulting to that variable). A test
+    must also never leave an ``./mlruns`` file store in the working directory.
+    """
+    from mlflow.tracking._tracking_service import utils
+
+    saved_global, saved_env = utils._tracking_uri, os.environ.get("MLFLOW_TRACKING_URI")
+    had_mlruns = Path("mlruns").exists()
+    yield
+    mlflow.set_tracking_uri(saved_global)  # also resets the tracer bound to the old URI
+    os.environ.pop("MLFLOW_TRACKING_URI", None)
+    if saved_env is not None:
+        os.environ["MLFLOW_TRACKING_URI"] = saved_env
+    assert had_mlruns or not Path("mlruns").exists(), "a test wrote ./mlruns"
 
 
 def _db_logger(tmp_path: Path, name: str = "t") -> MLFlowLogger:
@@ -260,7 +282,6 @@ def test_no_template_sets_a_tracking_uri_or_an_mlflow_logger_uncommented():
 
 
 def _server_uri() -> str | None:
-    import os
     import urllib.request
 
     uri = os.environ.get("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000")
@@ -273,11 +294,15 @@ def _server_uri() -> str | None:
         return None
 
 
-@pytest.mark.skipif(_server_uri() is None, reason="no MLflow tracking server answering /health")
+# Probed once, at collection: the skip decision and the URI the test uses must agree.
+_SERVER_URI = _server_uri()
+
+
+@pytest.mark.skipif(_SERVER_URI is None, reason="no MLflow tracking server answering /health")
 @_ignore_gpu_warning
 def test_a_live_server_receives_scalars_and_the_strip_in_its_own_experiment():
-    uri = _server_uri()
-    ml = MLFlowLogger(experiment_name="sisr-smoke", tracking_uri=uri)  # never a real experiment
+    # "sisr-smoke" is created for this test, so it never writes into a real experiment.
+    ml = MLFlowLogger(experiment_name="sisr-smoke", tracking_uri=_SERVER_URI)
     _run_tiny_fit(callbacks=[], n_batches=4, logger=ml, log_every_n_steps=1)
 
     cb = BenchmarkImageLogger(log_per_image_metrics=True)
