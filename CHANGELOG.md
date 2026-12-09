@@ -177,7 +177,7 @@ Three of these break existing setups. Nothing is released yet, so they break no 
 - **SRCNN rejects even kernel sizes**, which silently misaligned HR and SR (#297).
 - **The adversarial batch-count log honours `d_steps_per_g_step`** (#299).
 - **Benchmark image filenames are right on a partial last batch** (#303).
-- **`sisr test` and `sisr validate` accept eval sets with `yield_is_grey: true`** (DRCN, MDSR, VDSR).
+- **`sisr test` and `sisr validate` accept eval sets with `yield_is_grey: true`** (DRCN, MDSR, VDSR) (#336).
 
 - **An SRCNN artifact recorded no scale**, so a published file could not say what it
   upscales. SRCNN takes an already-upsampled input, so its scale lives on the dataset
