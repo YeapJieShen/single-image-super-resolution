@@ -33,7 +33,6 @@ _TESTS_ROOT = Path(__file__).resolve().parents[1]
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_PATH = _TESTS_ROOT / "reference" / "daala_ssim_expected.json"
 EXPECTED: dict[str, float] = json.loads(EXPECTED_PATH.read_text(encoding="utf-8"))
-DATA_DIR = _REPO_ROOT / "data"
 
 
 def test_reference_expectations_cover_every_case():
@@ -153,32 +152,40 @@ def _real_case_params() -> list:
     """Build the ``case`` parametrize argument for the real-image parity test.
 
     Mirrors ``tests/utils/test_imresize.py``'s real-data pattern (see
-    ``REFERENCE_DIR`` and its skip logic): a directory-existence check
-    producing a single cleanly-skipped node whose reason names what is
-    missing, versus the directory existing but yielding no cases.
+    ``REFERENCE_DIR`` and its skip logic): when none of the
+    :data:`~tests.reference.daala_ssim_cases.REAL_SETS` directories exists, a
+    single cleanly-skipped node whose reason names what is missing. ``data/``
+    alone decides nothing: it also holds unrelated files (weights, other
+    references) on a machine that never fetched these sets.
 
-    That second condition is *not* asserted here. This function runs inside
-    the ``@pytest.mark.parametrize(...)`` decorator expression, i.e. at
-    collection time -- an ``assert`` that fires here raises during collection
-    of this whole module, which pytest reports as an interrupted session
+    A set directory that exists but holds no images is a partial download and
+    must fail -- but *not* here. This function runs inside the
+    ``@pytest.mark.parametrize(...)`` decorator expression, i.e. at collection
+    time -- an ``assert`` that fires here raises during collection of this
+    whole module, which pytest reports as an interrupted session
     (``Interrupted: 1 error during collection``), aborting every test in the
-    run, not just this file. That's a real, ordinary failure mode: ``data/``
-    can exist (other tests need it) while none of Set5/Set14/BSD100 do (a
-    partial download). So an empty-but-present directory instead produces one
-    parametrized node carrying ``case=None``; the loud failure happens in the
-    test body below, which only fails that one node.
+    run, not just this file. So each empty set directory instead produces one
+    node carrying its path as a ``str``; the loud failure happens in the test
+    body below, which only fails that one node.
     """
-    if not DATA_DIR.is_dir():
+    dirs = {name: _REPO_ROOT / rel for name, rel in REAL_SETS.items()}
+    present = {name: path for name, path in dirs.items() if path.is_dir()}
+    if not present:
         reason = (
-            f"{DATA_DIR} not present -- fetch Set5/Set14/BSD100 HR image sets (see "
-            "tests/reference/daala_ssim_cases.py REAL_SETS) to enable real-image daala "
-            "SSIM parity."
+            f"none of {sorted(REAL_SETS.values())} present -- fetch the Set5/Set14/BSD100 HR "
+            "image sets (see tests/reference/daala_ssim_cases.py REAL_SETS) to enable "
+            "real-image daala SSIM parity."
         )
         return [pytest.param(None, marks=pytest.mark.skip(reason=reason), id="no-data")]
     cases = discover_real_cases()
-    if not cases:
-        return [pytest.param(None, id="no-cases")]
-    return [pytest.param(c, id=c["name"]) for c in cases]
+    found = {c["set"] for c in cases}
+    params = [pytest.param(c, id=c["name"]) for c in cases]
+    params += [
+        pytest.param(str(path), id=f"{name}-empty")
+        for name, path in present.items()
+        if name not in found
+    ]
+    return params
 
 
 @pytest.mark.parametrize("case", _real_case_params())
@@ -192,12 +199,12 @@ def test_real_image_matches_daala_c_reference(case):
     trained checkpoint, so these 119 expected values stay regenerable and
     meaningful indefinitely.
 
-    ``case is None`` only reaches here for the "``data/`` exists but yielded no
-    cases" node (see :func:`_real_case_params`) -- the "``data/`` absent" node
-    carries the same sentinel but is skip-marked, so its body never runs.
+    A ``str`` ``case`` is an existing but empty set directory (see
+    :func:`_real_case_params`); the "no set present" node is skip-marked, so its
+    body never runs.
     """
-    if case is None:
-        pytest.fail(f"{DATA_DIR} exists but yielded no real-image daala SSIM cases")
+    if isinstance(case, str):
+        pytest.fail(f"{case} exists but holds no *.png real-image daala SSIM cases")
     bicubic, hr = make_real_planes(case)
     got = daala_ssim(_as_batch(bicubic), _as_batch(hr)).item()
     assert got == pytest.approx(EXPECTED[case["name"]], rel=1e-9)
