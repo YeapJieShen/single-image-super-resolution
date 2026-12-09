@@ -475,7 +475,7 @@ def test_the_example_input_shape_check_skips_a_per_batch_scale_dataset(tiny_rgb_
 # --- export ------------------------------------------------------------------------------
 
 
-def test_onnx_export_of_a_multi_scale_model_uses_the_first_listed_scale(tmp_path: Path):
+def test_onnx_export_of_a_multi_scale_model_uses_its_predict_scale(tmp_path: Path):
     pytest.importorskip("onnx")
     ort = pytest.importorskip("onnxruntime")
     from sisr.export import to_onnx
@@ -484,10 +484,14 @@ def test_onnx_export_of_a_multi_scale_model_uses_the_first_listed_scale(tmp_path
         def forward(self, x, scale):  # type: ignore[override]  # no default to fall back on
             return super().forward(x, scale)
 
-    lit = _lit(model=_NeedsScale(scales=(3, 2)), scale=(3, 2))
+    lit = _lit(
+        model=_NeedsScale(scales=(3, 2)),
+        scale=(3, 2),
+        eval_config=SREvalConfig(crop_border=None, ssim_channels=[], predict_scale=2),
+    )
     path = tmp_path / "m.onnx"
 
     to_onnx(lit, path, input_sample=torch.zeros(1, 3, 8, 8))
 
     out = ort.InferenceSession(str(path)).run(None, {"input": torch.rand(1, 3, 6, 6).numpy()})[0]
-    assert out.shape == (1, 3, 18, 18)
+    assert out.shape == (1, 3, 12, 12)  # predict_scale, not the first listed 3

@@ -849,11 +849,8 @@ _TINY_MODEL_ARGS: dict[str, dict] = {
 # A multi-scale template predicts at a non-first scale, so a stage that silently
 # falls back to the first scale is caught.
 _MULTI_SCALE_PREDICT_SCALE = 3
-_BUG_6 = "BUG-6: export traces a multi-scale model at its first scale and records the scale list"
 # Known bugs per template, with the exceptions they raise; each fix removes its entry.
 _TEMPLATE_BUGS: dict[str, tuple[tuple[type[Exception], ...], list[str]]] = {
-    "config.mdsr.template.yaml": ((AssertionError,), [_BUG_6]),
-    "config.vdsr.template.yaml": ((AssertionError,), [_BUG_6]),
 }
 
 

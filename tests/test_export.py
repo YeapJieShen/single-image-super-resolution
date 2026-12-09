@@ -17,7 +17,7 @@ onnx = pytest.importorskip("onnx")
 onnxruntime = pytest.importorskip("onnxruntime")
 
 from sisr.export import to_onnx  # noqa: E402
-from sisr.models.base import SRModelOutput  # noqa: E402
+from sisr.models.base import SRModelOutput, unwrap_primary  # noqa: E402
 from sisr.models.srcnn import SRCNN, SRCNNTrainingConfig  # noqa: E402
 from sisr.models.srresnet import SRResNet, SRResNetTrainingConfig  # noqa: E402
 from sisr.processors import RGBProcessor, YChannelProcessor  # noqa: E402
@@ -369,3 +369,76 @@ def test_to_onnx_exports_a_real_drcn_with_its_recursions_unrolled(tmp_path):
         with torch.no_grad():
             expected = model(x).primary.numpy()
         np.testing.assert_allclose(_run_ort(onnx_path, x), expected, atol=1e-4, rtol=1e-3)
+
+
+# ---------------------------------------------------------------------------
+# multi-scale runs: one graph per scale, the predict scale
+# ---------------------------------------------------------------------------
+
+
+def _make_mdsr_module(predict_scale: int | None) -> SRLightning:
+    from sisr.models.mdsr import MDSR, MDSREvalConfig, MDSRTrainingConfig
+
+    torch.manual_seed(0)
+    return SRLightning(
+        model=MDSR(scale=[2, 3, 4], features=8, num_blocks=1),
+        processor=RGBProcessor(),
+        training_config=MDSRTrainingConfig(scale=[2, 3, 4], example_input_shape=(3, 8, 8)),
+        eval_config=MDSREvalConfig(ssim_channels=[], predict_scale=predict_scale),
+    )
+
+
+def _make_vdsr_module(predict_scale: int | None) -> SRLightning:
+    from sisr.models.vdsr import VDSR, VDSREvalConfig, VDSRTrainingConfig
+
+    return SRLightning(
+        model=VDSR(depth=3, features=4),
+        processor=YChannelProcessor(),
+        training_config=VDSRTrainingConfig(scale=[2, 3, 4], example_input_shape=(1, 8, 8)),
+        eval_config=VDSREvalConfig(ssim_channels=[], predict_scale=predict_scale),
+    )
+
+
+def _onnx_io(onnx_path) -> dict:
+    props = {p.key: p.value for p in onnx.load(str(onnx_path)).metadata_props}
+    return json.loads(props["io"])
+
+
+def test_to_onnx_traces_a_scale_conditioned_run_at_its_predict_scale(tmp_path):
+    """BUG-6: MDSR trained at [2, 3, 4] with predict_scale=4 exports the x4 graph and
+    records 4, not the first scale's graph labelled with the whole list."""
+    module = _make_mdsr_module(predict_scale=4)
+    onnx_path = tmp_path / "mdsr.onnx"
+
+    to_onnx(module, onnx_path)
+
+    x = torch.rand(1, 3, 6, 10)
+    module.model.eval()
+    with torch.no_grad():
+        expected = unwrap_primary(module.model(x, scale=4)).numpy()
+    out = _run_ort(onnx_path, x)
+    assert out.shape[-2:] == (24, 40)
+    np.testing.assert_allclose(out, expected, atol=1e-4, rtol=1e-3)
+    io_field = _onnx_io(onnx_path)
+    assert io_field["scale"] == 4
+    assert io_field["crop_border_by_scale"] == {"4": 4}
+
+
+def test_to_onnx_records_a_pre_upsampled_runs_predict_scale(tmp_path):
+    """BUG-6: VDSR's graph is scale-free, so io.scale is what the consumer must
+    upsample by -- the predict scale, as one int."""
+    onnx_path = tmp_path / "vdsr.onnx"
+
+    to_onnx(_make_vdsr_module(predict_scale=4), onnx_path)
+
+    assert _onnx_io(onnx_path)["scale"] == 4
+
+
+@pytest.mark.parametrize("make_module", [_make_mdsr_module, _make_vdsr_module])
+def test_to_onnx_refuses_a_multi_scale_run_without_a_predict_scale(tmp_path, make_module):
+    """Like predict: no scale is guessed for a run with several."""
+    onnx_path = tmp_path / "model.onnx"
+
+    with pytest.raises(ValueError, match=r"model\.eval_config\.init_args\.predict_scale"):
+        to_onnx(make_module(predict_scale=None), onnx_path)
+    assert not onnx_path.exists()
