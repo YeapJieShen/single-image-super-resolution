@@ -2,7 +2,6 @@
 
 import pytest
 import torch
-import torch.nn.functional as F
 
 from sisr.colorspace import rgb_to_ycbcr, ycbcr_to_rgb
 from sisr.models.vdsr import VDSR, VDSRTrainingConfig
@@ -33,15 +32,16 @@ def test_reconstruct_of_extract_returns_the_original_rgb():
     torch.testing.assert_close(p.reconstruct(p.extract(x), x), x, atol=2e-5, rtol=0)
 
 
-def test_reconstruct_upscaled_maps_back_to_full_y_and_stitches_bicubic_chroma():
+def test_reconstruct_maps_back_to_full_y_and_stitches_the_aligned_lr_chroma():
     p = StudioYChannelProcessor()
-    lr = torch.rand(2, 3, 8, 8)
+    lr_aligned = torch.rand(2, 3, 32, 32)
     sr_y = 16 / 255 + (219 / 255) * torch.rand(2, 1, 32, 32)
-    out = p.reconstruct(sr_y, lr)
-    assert out.shape == (2, 3, 32, 32)
+    out = p.reconstruct(sr_y, lr_aligned)
     full_y = (sr_y - 16 / 255) * 255 / 219
-    cbcr = F.interpolate(rgb_to_ycbcr(lr)[:, 1:], size=(32, 32), mode="bicubic")
+    cbcr = rgb_to_ycbcr(lr_aligned)[:, 1:]
     torch.testing.assert_close(out, ycbcr_to_rgb(torch.cat([full_y, cbcr], 1)), atol=1e-5, rtol=0)
+    with pytest.raises(ValueError, match="on the SR grid"):
+        p.reconstruct(sr_y, torch.rand(2, 3, 8, 8))
 
 
 def test_a_one_channel_model_pairs_with_it_and_a_three_channel_one_does_not():

@@ -109,6 +109,12 @@ notice.
 - **BREAKING — `sisr.scales` owns scale resolution** (`as_scales`, `run_scales`, `run_scale`,
   `predict_scale`); `SRLightning.resolved_scale` / `resolved_scales` and
   `sisr.datasets.base.as_scales` are removed.
+- **BREAKING — the pipeline aligns LR to the SR grid before `SRProcessor.reconstruct`.**
+  `SRLightning._forward_lr` centre-crops LR to the output size for a pre-upsampled model and
+  MATLAB-bicubic resizes it (`sisr.utils.imresize_torch.resize_tensor`) for a native-LR one.
+  `stitch_y` no longer resamples and raises on LR off the SR grid; a direct caller must pass
+  aligned LR. A `reconstruct` that changes H/W now raises. RGB/Cb/Cr metrics and saved images of
+  native-LR Y models (the ESPCN template) shift slightly.
 - **Dataset modules are named by the contract they implement** (#307):
   `sisr.datasets.pre_upsampled` and `sisr.datasets.native_lr`.
 - **`SRGANLightning` is built on a reusable adversarial interface** (#308), so another
@@ -186,6 +192,11 @@ Three of these break existing setups. Nothing is released yet, so they break no 
   multi-scale MDSR run was always exported at its first scale, while the file's `io.scale` listed
   every scale. Export now uses the same scale as `sisr predict`, refuses a multi-scale run without
   `predict_scale`, and writes `io.scale` as that one int.
+- **Y-channel RGB of a valid-padded pre-upsampled model is no longer misregistered.** The LR
+  chroma was squeezed into the smaller output instead of centre-cropped (a perfect model scored
+  ~17 dB RGB PSNR); it is now cropped like HR.
+- **Native-LR Y-channel chroma uses MATLAB's bicubic (a=-0.5)**, as the datasets and benchmark
+  protocol do, not torch's (a=-0.75).
 - **Schedulers step per optimizer step**, not per epoch (#304).
 - **`sisr predict` upsamples the input for pre-upsampled models** (#298).
 - **SRCNN rejects even kernel sizes**, which silently misaligned HR and SR (#297).

@@ -522,8 +522,10 @@ sisr export --config my.yaml --ckpt_path best.ckpt --output_path model.onnx
 
 The exported graph is the **bare model**, with no processor attached, and it accepts arbitrary
 input sizes. For RGB models it is the whole pipeline. For Y-channel models (SRCNN, VDSR, DRCN) the
-consumer extracts Y and recombines chroma itself; `sisr/processors/y_channel.py` and
-`sisr/processors/studio_y_channel.py` are the reference implementations. `sisr.export.to_onnx()`
+consumer extracts Y and recombines chroma itself, from LR first brought onto the output grid
+(`SRLightning._align_lr`: centre crop for pre-upsampled, MATLAB bicubic for native-LR);
+`sisr/processors/y_channel.py` and `sisr/processors/studio_y_channel.py` are the reference
+stitches. `sisr.export.to_onnx()`
 does the same from Python.
 
 A graph serves one scale, the same one `sisr predict` uses: the run's scale, or for a multi-scale

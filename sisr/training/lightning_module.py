@@ -27,6 +27,7 @@ from ..models.base import SRModel, SRModelOutput, unwrap_primary
 from ..processors import SRProcessor
 from ..scales import predict_scale, run_scale, run_scales
 from ..utils.imresize import resize as _matlab_resize
+from ..utils.imresize_torch import resize_tensor
 from .config import SREvalConfig, SRTrainingConfig
 from .metadata import build_metadata
 from .probe import probe_pair
@@ -532,6 +533,10 @@ class SRLightning(lightning.LightningModule):
             colorspace (a bare tensor, or an ``SRModelOutput`` if the model returns one),
             and the SR RGB clamped to ``[0, 1]``; ``sr_rgb`` is
             ``None`` iff ``need_sr_rgb`` is ``False``.
+
+        Raises:
+            ValueError: Via :meth:`_align_lr`, if the output is off the LR's grid; or if
+                ``processor.reconstruct`` returns a different H/W from the model output.
         """
         model_input = self.processor.extract(lr_img)
         compiled_or_eager = (
@@ -554,7 +559,14 @@ class SRLightning(lightning.LightningModule):
         )
         if not need_sr_rgb:
             return sr_model_out, None
-        sr_rgb = self.processor.reconstruct(unwrap_primary(sr_model_out), lr_img)
+        sr_primary = unwrap_primary(sr_model_out)
+        sr_rgb = self.processor.reconstruct(sr_primary, self._align_lr(lr_img, sr_primary))
+        if sr_rgb.shape[-2:] != sr_primary.shape[-2:]:
+            raise ValueError(
+                f"{type(self.processor).__name__}.reconstruct changed the spatial size from "
+                f"{tuple(sr_primary.shape[-2:])} to {tuple(sr_rgb.shape[-2:])}; it must "
+                f"preserve the model output's H/W."
+            )
         # Clamp display space once, here: every reconstruct() consumer reads
         # through this line, so PSNR/SSIM never diverge from what an 8-bit image
         # would score. sr_model_out (the loss target) stays unclamped -- clamping
@@ -563,6 +575,33 @@ class SRLightning(lightning.LightningModule):
         # would make the bound depend on training colorspace again.
         sr_rgb = sr_rgb.clamp(0.0, 1.0)
         return sr_model_out, sr_rgb
+
+    def _align_lr(self, lr_img: torch.Tensor, sr: torch.Tensor) -> torch.Tensor:
+        """``lr_img`` brought onto ``sr``'s pixel grid, the LR every ``reconstruct`` receives.
+
+        ``pre_upsampled``: LR is already on the HR grid, so it is centre-cropped to the SR size,
+        the same crop :meth:`_forward_sr` gives HR (a valid-padded model's output covers the
+        centre). ``native_lr``: MATLAB-``imresize`` bicubic (a=-0.5) to the SR size, the kernel
+        the datasets and benchmark protocol use, not torch's a=-0.75.
+
+        Raises:
+            ValueError: If a ``pre_upsampled`` output is larger than LR, or a ``native_lr``
+                output is not the same whole multiple of LR on both axes.
+        """
+        (lh, lw), (sh, sw) = lr_img.shape[-2:], sr.shape[-2:]
+        if self.model.input_contract == "pre_upsampled":
+            if sh > lh or sw > lw:
+                raise ValueError(
+                    f"A pre_upsampled model's output {(sh, sw)} is larger than its LR input "
+                    f"{(lh, lw)}; there is no LR to align it with."
+                )
+            return torchvision.transforms.functional.center_crop(lr_img, [sh, sw])
+        if sh % lh or sw % lw or sh // lh != sw // lw:
+            raise ValueError(
+                f"A native_lr model's output {(sh, sw)} is not the same whole multiple of its "
+                f"LR input {(lh, lw)} on both axes, so the LR cannot be aligned to it."
+            )
+        return resize_tensor(lr_img, (sh, sw))
 
     @overload
     def _forward_sr(
@@ -609,8 +648,8 @@ class SRLightning(lightning.LightningModule):
             lr_img: LR batch, RGB ``float32`` in ``[0, 1]``, ``(B, 3, H, W)``.
             hr_img: HR batch, RGB ``float32`` in ``[0, 1]``.
             need_sr_rgb: Forwarded to :meth:`_forward_lr`. The HR crop uses
-                the primary's spatial size regardless, since every shipped
-                ``SRProcessor.reconstruct`` preserves H/W.
+                the primary's spatial size regardless, since ``reconstruct`` must
+                preserve H/W (:meth:`_forward_lr` raises otherwise).
             self_ensemble: Forwarded to :meth:`_forward_lr` — see there.
 
         Returns:

@@ -40,7 +40,11 @@ class SRProcessor(abc.ABC):
 
     @abc.abstractmethod
     def reconstruct(self, sr_model_out: torch.Tensor, lr_rgb: torch.Tensor) -> torch.Tensor:
-        """Convert the model's output tensor back to SR RGB (``[B, 3, H', W']``)."""
+        """Convert the model's output tensor back to SR RGB (``[B, 3, H', W']``).
+
+        ``lr_rgb`` arrives already aligned to the output's ``(H', W')`` grid; the result must
+        keep that size (``SRLightning._forward_lr`` enforces both).
+        """
 
     @property
     @abc.abstractmethod
