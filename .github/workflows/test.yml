@@ -150,7 +150,7 @@ jobs:
       - name: Install
         run: uv pip install --system -e ".[dev,export]"
       - name: ONNX export parity tests
-        run: pytest tests/test_export.py tests/test_cli.py -k export -v
+        run: pytest tests/test_export.py tests/test_cli.py -k "export or lifecycle" -v
 
   # Stable required-check context: matrix legs are not fixed contexts themselves.
   test:
