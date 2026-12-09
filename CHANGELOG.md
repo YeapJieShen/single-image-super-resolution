@@ -182,6 +182,10 @@ Three of these break existing setups. Nothing is released yet, so they break no 
   instead of upsampling by `eval_config.predict_scale`; the upsample and a scale-conditioned
   model's `scale=` now come from one resolver, and a `predict_scale` the run was not trained at
   is refused.
+- **`sisr export` honours `eval_config.predict_scale` and records the scale it traced.** A
+  multi-scale MDSR run was always exported at its first scale, while the file's `io.scale` listed
+  every scale. Export now uses the same scale as `sisr predict`, refuses a multi-scale run without
+  `predict_scale`, and writes `io.scale` as that one int.
 - **Schedulers step per optimizer step**, not per epoch (#304).
 - **`sisr predict` upsamples the input for pre-upsampled models** (#298).
 - **SRCNN rejects even kernel sizes**, which silently misaligned HR and SR (#297).

@@ -199,7 +199,7 @@ weights for several factors: set `training_config.scale: [2, 3, 4]` and a scale 
 or batch. Validation then runs once per scale and logs `psnr/val/Y/x2`, `psnr/val/Y/x3`, ...;
 the plain tags (`psnr/val/Y`) are the **mean over the scales**, which is a monitor for
 checkpointing and not a paper number. `eval_config.predict_scale` selects the scale `sisr predict`
-runs at, and is required when the run has several scales. Only a model with
+and `sisr export` run at, and is required when the run has several scales. Only a model with
 `scale_conditioned = True` (`MDSR`) takes the scale in `forward`; a `pre_upsampled` model
 (`VDSR`) sees the input bicubic-upsampled by it instead.
 
@@ -520,6 +520,12 @@ input sizes. For RGB models it is the whole pipeline. For Y-channel models (SRCN
 consumer extracts Y and recombines chroma itself; `sisr/processors/y_channel.py` and
 `sisr/processors/studio_y_channel.py` are the reference implementations. `sisr.export.to_onnx()`
 does the same from Python.
+
+A graph serves one scale, the same one `sisr predict` uses: the run's scale, or for a multi-scale
+run `eval_config.predict_scale` (required there). The file's `io` metadata records that scale as
+one int. For a pre-upsampled model (VDSR) the graph itself accepts any factor; `io.scale` is what
+to bicubic-upsample the input by. Export another scale by overriding it, e.g.
+`--model.eval_config.init_args.predict_scale 3`.
 
 ## SRGAN specifics
 

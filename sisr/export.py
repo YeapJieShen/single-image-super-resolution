@@ -22,6 +22,11 @@ field per ``metadata_props`` entry rather than one blob, because Netron renders
 per-field props as a readable table. That map is string->string, so non-strings
 are JSON-encoded.
 
+**Scale.** A graph serves one scale: the one :func:`~sisr.scales.predict_scale`
+resolves, so export and ``sisr predict`` agree. A multi-scale run must set
+``eval_config.predict_scale``. ``io.scale`` records that one scale as an int,
+never the run's list.
+
 Requires the ``export`` extra. The import is gated inside :func:`to_onnx`, so
 even ``import sisr.export`` stays free of the dependency until it is invoked.
 """
@@ -36,7 +41,7 @@ import torch
 
 from . import artifacts
 from .models.base import SRModelOutput, unwrap_primary
-from .scales import run_scales
+from .scales import predict_scale
 
 if TYPE_CHECKING:
     from .training import SRLightning
@@ -116,7 +121,9 @@ def to_onnx(
     Raises:
         ImportError: If ``onnx`` is not installed (see the ``export`` extra).
         ValueError: If ``input_sample`` is omitted and
-            ``module.training_config.example_input_shape`` is unset.
+            ``module.training_config.example_input_shape`` is unset; or if the
+            scale cannot be resolved (see :func:`~sisr.scales.predict_scale`:
+            a multi-scale run needs ``eval_config.predict_scale``).
     """
     _require_onnx()
 
@@ -150,11 +157,13 @@ def to_onnx(
                 "module.training_config.example_input_shape."
             )
         input_sample = torch.zeros(1, *shape)
+    scale = predict_scale(module)
 
     model = module.model
-    # A scale-conditioned model is one graph per scale: export the first listed (recorded
-    # in the metadata's io.scale, which stays the whole list).
-    fixed_scale = run_scales(module)[0] if model.scale_conditioned else None
+    # A scale-conditioned model is one graph per scale: trace the resolved one. A
+    # pre-upsampled model's graph is scale-free, but io.scale still tells the consumer
+    # what to upsample by, so it records the same resolved scale.
+    fixed_scale = scale if model.scale_conditioned else None
     was_training = model.training
     model.eval()
     try:
@@ -203,6 +212,7 @@ def to_onnx(
     _write_metadata_props(
         module,
         file_path,
+        scale=scale,
         global_step=global_step,
         batch_step=batch_step,
         epoch=epoch,
@@ -215,6 +225,7 @@ def _write_metadata_props(
     module: SRLightning,
     file_path: str | PathLike,
     *,
+    scale: int,
     global_step: int | None,
     batch_step: int | None,
     epoch: int | None,
@@ -230,9 +241,13 @@ def _write_metadata_props(
     (dict-valued) field is JSON-encoded — per-field rather than one opaque blob, so a
     tool like Netron renders them as a readable table.
 
+    ``io.scale`` is narrowed to the one scale the graph serves: a multi-scale run's
+    metadata lists every scale, but this file holds a single-scale graph.
+
     Args:
         module: The :class:`~sisr.training.SRLightning` instance that was exported.
         file_path: Path to the ``.onnx`` file just written by ``torch.onnx.export``.
+        scale: The scale the graph was exported at.
         global_step: Forwarded to :func:`~sisr.training.metadata.build_metadata`.
         batch_step: Forwarded to :func:`~sisr.training.metadata.build_metadata`.
         epoch: Forwarded to :func:`~sisr.training.metadata.build_metadata`.
@@ -251,6 +266,9 @@ def _write_metadata_props(
         monitor=monitor,
         monitor_value=monitor_value,
     )
+    meta["io"]["scale"] = scale
+    if "crop_border_by_scale" in meta["io"]:
+        meta["io"]["crop_border_by_scale"] = {str(scale): scale}
     onnx_model = onnx.load(str(file_path))
     for key, value in artifacts.encode_metadata(meta).items():
         entry = onnx_model.metadata_props.add()
