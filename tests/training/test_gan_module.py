@@ -615,7 +615,7 @@ def test_a_plateau_scheduler_is_refused_where_it_cannot_be_stepped(which):
 
     Manual optimization opts out of Lightning's `monitor` plumbing, so a plateau
     scheduler configured here does not fail at setup -- it fails on the first
-    on_train_batch_end, part-way into a run, with a bare TypeError about a missing
+    training_step, part-way into a run, with a bare TypeError about a missing
     positional argument. Refusing it at configure_optimizers turns a mid-run crash
     into a startup error that says what to use instead.
     """

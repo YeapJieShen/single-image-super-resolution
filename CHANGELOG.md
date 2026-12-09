@@ -201,6 +201,7 @@ Three of these break existing setups. Nothing is released yet, so they break no 
 - **`sisr predict` upsamples the input for pre-upsampled models** (#298).
 - **SRCNN rejects even kernel sizes**, which silently misaligned HR and SR (#297).
 - **The adversarial batch-count log honours `d_steps_per_g_step`** (#299).
+- **SRGAN checkpoints save scheduler state in step with `global_step`** (#302).
 - **Benchmark image filenames are right on a partial last batch** (#303).
 - **`sisr test` and `sisr validate` accept eval sets with `yield_is_grey: true`** (DRCN, MDSR, VDSR) (#336).
 
