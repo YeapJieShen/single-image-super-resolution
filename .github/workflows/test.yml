@@ -152,9 +152,32 @@ jobs:
       - name: ONNX export parity tests
         run: pytest tests/test_export.py tests/test_cli.py -k export -v
 
+  # The opt-in MLflow sink and registry on a local sqlite backend; the live-server test skips.
+  mlflow:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write  # setup-uv enable-cache / setup-python cache: pip
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+          cache-suffix: mlflow
+      - name: Install
+        run: uv pip install --system -e ".[dev,mlflow]"
+      - name: MLflow sink and registry tests
+        run: pytest tests/training/test_mlflow.py tests/training/test_mlflow_optional.py -v
+
   # Stable required-check context: matrix legs are not fixed contexts themselves.
   test:
-    needs: [test-matrix, onnx-export]
+    needs: [test-matrix, onnx-export, mlflow]
     # Not always(): that also fires when the RUN is cancelled, and a cancelled upstream is
     # neither success nor skipped, so the gate published a red required check for a run
     # nobody cares about. !cancelled() still runs on success, failure and skip -- the skip
@@ -168,3 +191,4 @@ jobs:
         run: |
           [ "${{ needs.test-matrix.result }}" = "success" ] || [ "${{ needs.test-matrix.result }}" = "skipped" ]
           [ "${{ needs.onnx-export.result }}" = "success" ] || [ "${{ needs.onnx-export.result }}" = "skipped" ]
+          [ "${{ needs.mlflow.result }}" = "success" ] || [ "${{ needs.mlflow.result }}" = "skipped" ]

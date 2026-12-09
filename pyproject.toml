@@ -111,6 +111,10 @@ filterwarnings = [
     "ignore::FutureWarning:lightning.*",
     # Post-optimization state is exactly what a checkpoint should hold.
     "ignore:Using ModelCheckpoint with manual optimization:UserWarning",
+    # MLflow's sqlite store maps relationships with lazy="noload", which SQLAlchemy 2.1
+    # deprecates (SADeprecationWarning, a DeprecationWarning). Drop this once an MLflow
+    # release stops using noload; matched by message so SQLAlchemy need not be importable.
+    "ignore:The ``noload`` loader strategy is deprecated:DeprecationWarning",
 ]
 
 [tool.ruff]
