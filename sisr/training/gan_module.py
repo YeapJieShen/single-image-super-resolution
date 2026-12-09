@@ -60,7 +60,7 @@ class SRGANLightning(SRLightning):
     SRResNet template therefore trains for roughly half the batches.
     ``val_check_interval`` is *not*: Lightning counts it in batches whenever
     ``check_val_every_n_epoch`` is ``None``, as does this module's own
-    scheduler stepping (:meth:`on_train_batch_end`).
+    scheduler stepping (in :meth:`training_step`).
 
     Args:
         model: The generator — an initialised :class:`SRModel` subclass,
@@ -89,7 +89,7 @@ class SRGANLightning(SRLightning):
         optimizer: ``OptimizerCallable`` for the **generator**, from top-level
             YAML ``optimizer:``. Defaults to :class:`torch.optim.Adam`.
         lr_scheduler: ``LRSchedulerCallable`` for the generator's optimizer, or
-            ``None``. Stepped per batch by :meth:`on_train_batch_end`.
+            ``None``. Stepped per batch by :meth:`training_step`.
         adversarial_loss: The GAN objective. Defaults to
             :class:`~sisr.losses.AdversarialLoss` (non-saturating, over logits).
         discriminator_optimizer: ``OptimizerCallable`` for the discriminator.
@@ -339,7 +339,7 @@ class SRGANLightning(SRLightning):
                 raise ValueError(
                     "ReduceLROnPlateau is not supported for adversarial training. "
                     "Manual optimization means this module steps its own schedulers, "
-                    "in on_train_batch_end, with no metric to hand them -- "
+                    "in training_step, with no metric to hand them -- "
                     "scheduler.step() would raise mid-run. Lightning's `monitor` "
                     "plumbing only applies to the automatic-optimization path this "
                     "module opts out of. Use a schedule that steps on time "
@@ -399,6 +399,10 @@ class SRGANLightning(SRLightning):
         can override :meth:`training_step` to compute ``logits_real`` fresh
         instead, at the cost of an extra discriminator forward.
 
+        The LR schedulers step last, once per batch, so a checkpoint saved for
+        the batch holds them in step with its ``global_step``. An override has
+        to step them too.
+
         Args:
             batch: ``(lr_img, hr_img)`` tuple from the train loader. Both RGB,
                 ``float32`` in ``[0, 1]``.
@@ -430,33 +434,38 @@ class SRGANLightning(SRLightning):
         self.untoggle_optimizer(opt_d)
         self.log("loss/train/d", d_loss, on_step=True, prog_bar=True)
 
-        if (batch_idx + 1) % self.training_config.d_steps_per_g_step:
-            return
+        if (batch_idx + 1) % self.training_config.d_steps_per_g_step == 0:
+            # toggle_optimizer flips requires_grad off for every parameter outside
+            # opt_g, so the generator's backward — which must pass THROUGH the
+            # discriminator to reach the generator — stops accumulating into the
+            # discriminator's .grad on the way. Measured: without it, that backward
+            # changes 34 of the discriminator's gradient tensors. It survives today
+            # only because opt_d.zero_grad() above clears the debris before the next
+            # discriminator backward, which is an emergent property of the current
+            # ordering rather than anything stated. The generator still receives its
+            # gradient either way (also measured).
+            self.toggle_optimizer(opt_g)
+            content = self.criterion(sr, hr_for_loss)
+            adversarial = self.adversarial_loss.generator_loss(
+                logits_real.detach(), self.discriminator(sr)
+            )
+            g_loss = content + self.training_config.adversarial_weight * adversarial
+            opt_g.zero_grad()
+            self.manual_backward(g_loss)
+            opt_g.step()
+            self.untoggle_optimizer(opt_g)
 
-        # toggle_optimizer flips requires_grad off for every parameter outside
-        # opt_g, so the generator's backward — which must pass THROUGH the
-        # discriminator to reach the generator — stops accumulating into the
-        # discriminator's .grad on the way. Measured: without it, that backward
-        # changes 34 of the discriminator's gradient tensors. It survives today
-        # only because opt_d.zero_grad() above clears the debris before the next
-        # discriminator backward, which is an emergent property of the current
-        # ordering rather than anything stated. The generator still receives its
-        # gradient either way (also measured).
-        self.toggle_optimizer(opt_g)
-        content = self.criterion(sr, hr_for_loss)
-        adversarial = self.adversarial_loss.generator_loss(
-            logits_real.detach(), self.discriminator(sr)
-        )
-        g_loss = content + self.training_config.adversarial_weight * adversarial
-        opt_g.zero_grad()
-        self.manual_backward(g_loss)
-        opt_g.step()
-        self.untoggle_optimizer(opt_g)
+            self.log("loss/train", g_loss, prog_bar=True, on_step=True)
+            self.log("loss/train/content", content, on_step=True)
+            self.log("loss/train/adv", adversarial, on_step=True)
+            self._log_loss_terms("train")
 
-        self.log("loss/train", g_loss, prog_bar=True, on_step=True)
-        self.log("loss/train/content", content, on_step=True)
-        self.log("loss/train/adv", adversarial, on_step=True)
-        self._log_loss_terms("train")
+        # Not in on_train_batch_end: Lightning runs the callbacks' hook first, so
+        # ModelCheckpoint would save the schedulers one step stale. Every batch
+        # steps them, including the ones that skip the generator, since the
+        # discriminator stepped regardless.
+        for scheduler in self._time_schedulers():
+            scheduler.step()
 
     def _time_schedulers(self) -> list[torch.optim.lr_scheduler.LRScheduler]:
         """Every configured scheduler, as a list, each one steppable with no argument.
@@ -490,25 +499,6 @@ class SRGANLightning(SRLightning):
                 )
             stepped.append(scheduler)
         return stepped
-
-    def on_train_batch_end(self, outputs: Any, batch: Any, batch_idx: int) -> None:
-        """Step the LR schedulers by hand — manual optimization does not.
-
-        Milestones are therefore counted in **batches**, which is the correct
-        unit for the paper's schedule (1e5 iterations at 1e-4, then 1e5 at
-        1e-5) and deliberately *not* the unit ``trainer.global_step`` reports
-        (see the class docstring).
-
-        Args:
-            outputs: Whatever :meth:`training_step` returned — always ``None``
-                here. Unused.
-            batch: The batch just processed. Unused.
-            batch_idx: Index of the batch within the current epoch. Unused —
-                every batch steps the schedulers, including the ones that skip
-                the generator, since the discriminator stepped regardless.
-        """
-        for scheduler in self._time_schedulers():
-            scheduler.step()
 
     def on_fit_start(self) -> None:
         """State the step-axis conversion, refuse distributed training, then warm up.

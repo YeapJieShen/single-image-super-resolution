@@ -1777,7 +1777,7 @@ def _build_srgan_checkpoint(tiny_rgb_image_dir: Path, tmp_path: Path) -> tuple[P
             # max_steps (not max_epochs) must be the only stop condition, or a
             # resumed run that legitimately needs a second batch hits
             # `max_epochs` first and never advances past the checkpoint's step.
-            # max_steps=4 ensures the checkpoint's LR schedulers are at last_epoch=1,
+            # max_steps=4 ensures the checkpoint's LR schedulers are at last_epoch=2,
             # not fresh (last_epoch=0), so the resume test can verify scheduler state
             # was actually restored.
             "max_epochs": -1,
@@ -1823,7 +1823,7 @@ def test_srgan_fit_resume_via_ckpt_path_restores_step_and_weights(
     manual optimization's resume path -- two optimizers (generator,
     discriminator) and their hand-stepped schedulers (``SRGANLightning`` sets
     ``automatic_optimization = False`` and steps schedulers itself in
-    ``on_train_batch_end``, see gan_module.py) -- since it never exercises that
+    ``training_step``, see gan_module.py) -- since it never exercises that
     path at all.
 
     Asserts the same properties as the SRCNN test: restored ``global_step``,

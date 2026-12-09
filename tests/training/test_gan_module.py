@@ -679,6 +679,40 @@ def test_both_schedulers_step_and_count_milestones_in_batches():
     assert trainer.global_step == 6
 
 
+@_ignore_cpu_fit_warnings
+# k=2's first batch skips the generator but still steps its scheduler: milestones
+# count batches by design, so PyTorch's ordering warning is expected there.
+@pytest.mark.filterwarnings("ignore:Detected call of `lr_scheduler.step\\(\\)` before:UserWarning")
+@pytest.mark.parametrize("k", [1, 2])
+def test_a_checkpoint_saves_schedulers_in_step_with_its_global_step(tmp_path, k):
+    """Regression (#302): ModelCheckpoint's on_train_batch_end runs before the
+    module's, so schedulers stepped there were saved one batch stale.
+
+    Every batch writes a checkpoint; each must hold both schedulers at the number
+    of batches its own ``global_step`` implies (``N + N // k`` after ``N``).
+    """
+    n_batches = 4
+    module = build_gan_module(k=k, lr_scheduler=multistep(), discriminator_lr_scheduler=multistep())
+
+    fit_gan(
+        module,
+        n_batches=n_batches,
+        enable_checkpointing=True,
+        callbacks=[
+            lightning.pytorch.callbacks.ModelCheckpoint(
+                dirpath=tmp_path, filename="{step}", every_n_train_steps=1, save_top_k=-1
+            )
+        ],
+    )
+    ckpts = [torch.load(p, weights_only=True) for p in tmp_path.glob("*.ckpt")]
+
+    batches_at_step = {n + n // k: n for n in range(1, n_batches + 1)}
+    assert sorted(c["global_step"] for c in ckpts) == sorted(batches_at_step)
+    for ckpt in ckpts:
+        expected = batches_at_step[ckpt["global_step"]]
+        assert [s["last_epoch"] for s in ckpt["lr_schedulers"]] == [expected, expected]
+
+
 # ---------------------------------------------------------------------------
 # refusals
 # ---------------------------------------------------------------------------

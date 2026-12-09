@@ -564,8 +564,8 @@ another 1e5 at 1e-5"); leaving the discriminator's unset would hold the critic a
 through the whole second phase while the generator it scores drops to 1e-5 — 10× faster,
 and a standard way to saturate the generator's adversarial gradient.
 
-`SRGANLightning` steps its schedulers by hand in `on_train_batch_end`, because manual
-optimization does not step them. **Milestones are therefore counted in batches.**
+`SRGANLightning` steps its schedulers by hand at the end of `training_step`, because
+manual optimization does not step them. **Milestones are therefore counted in batches.**
 
 ### `init_from`
 
