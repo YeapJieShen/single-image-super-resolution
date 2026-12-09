@@ -84,10 +84,10 @@ def discover_real_cases(repo_root: Path = _REPO_ROOT) -> list[dict]:
     Returns:
         Dicts with ``name`` (``"<Set>/<stem>"``, the key into
         ``daala_ssim_expected.json``), ``set``, and ``path`` (the HR image
-        file). ``[]`` if none of the set directories exist under
-        *repo_root* -- ``tests/metrics/test_ssim.py`` treats that as "data/ absent"
-        (skip cleanly), distinct from a set directory existing but holding
-        no images (an error).
+        file). A missing set directory contributes nothing; so does an empty
+        one, which ``tests/metrics/test_ssim.py`` tells apart by checking the
+        directories itself (none present: skip cleanly; one present but empty:
+        an error).
     """
     cases = []
     for set_name, rel_dir in REAL_SETS.items():

@@ -13,9 +13,11 @@ import warnings
 from pathlib import Path
 
 import lightning
+import numpy as np
 import pytest
 import torch
 import yaml
+from PIL import Image
 
 from sisr import artifacts
 
@@ -826,6 +828,156 @@ def test_template_disables_default_hp_metric(template_path: Path, tmp_path: Path
         f"{template_path.name} does not disable the hp_metric placeholder. "
         f"Add `default_hp_metric: false` under the TensorBoardLogger init_args."
     )
+
+
+# ---------------------------------------------------------------------------
+# Template lifecycle: fit -> test -> predict -> export on every shipped template
+# ---------------------------------------------------------------------------
+
+# Per architecture, the smallest init_args that still build the template's network.
+_TINY_MODEL_ARGS: dict[str, dict] = {
+    "sisr.models.drcn.DRCN": {"features": 4, "recursions": 2},
+    "sisr.models.edsr.EDSR": {"features": 4, "num_blocks": 1},
+    "sisr.models.espcn.ESPCN": {"filters": [4, 4]},
+    "sisr.models.esrgan.RRDBNet": {"features": 4, "growth": 4, "num_blocks": 1},
+    "sisr.models.mdsr.MDSR": {"features": 4, "num_blocks": 1},
+    "sisr.models.srcnn.SRCNN": {"num_filters": [4, 4]},
+    "sisr.models.srresnet.SRResNet": {"hidden_channel": 4, "num_residual_blocks": 1},
+    "sisr.models.vdsr.VDSR": {"depth": 3, "features": 4},
+}
+# A multi-scale template predicts at a non-first scale, so a stage that silently
+# falls back to the first scale is caught.
+_MULTI_SCALE_PREDICT_SCALE = 3
+_PROBE_BUG = (
+    "NEW: the test-stage probe unpacks a yield_is_grey (lr, hr, is_grey) sample as (lr, hr)"
+)
+_BUG_1 = "BUG-1: predict ignores predict_scale for a multi-scale pre_upsampled run"
+_BUG_6 = "BUG-6: export traces a multi-scale model at its first scale and records the scale list"
+# Known bugs per template, with the exceptions they raise; each fix removes its entry.
+_TEMPLATE_BUGS: dict[str, tuple[tuple[type[Exception], ...], list[str]]] = {
+    "config.drcn.template.yaml": ((ValueError,), [_PROBE_BUG]),
+    "config.mdsr.template.yaml": ((ValueError, AssertionError), [_PROBE_BUG, _BUG_6]),
+    "config.vdsr.template.yaml": ((ValueError, AssertionError), [_PROBE_BUG, _BUG_1, _BUG_6]),
+}
+
+
+def _lifecycle_param(template_path: Path) -> object:
+    marks: tuple[pytest.MarkDecorator, ...] = ()
+    if template_path.name in _TEMPLATE_BUGS:
+        raises, reasons = _TEMPLATE_BUGS[template_path.name]
+        marks = (pytest.mark.xfail(raises=raises, reason="; ".join(reasons), strict=True),)
+    return pytest.param(template_path, id=template_path.name, marks=marks)
+
+
+def _tiny_template(template_path: Path, tmp_path: Path) -> Path:
+    """Write ``template_path`` as shipped, but on tiny synthetic data, a tiny model and CPU.
+
+    Beyond sizes, paths and run length, it only sets what an offline 1-step run
+    needs: no perceptual metrics, a checkpoint every step, a ``predict_scale`` for a
+    multi-scale run, and a predict dataset plus writer. Every component (datasets,
+    processor, criterion, callbacks, loggers, schedulers) stays the template's own.
+    """
+    rng = np.random.default_rng(seed=0)
+    hr_dir, lr_dir = tmp_path / "hr", tmp_path / "lr"
+    hr_dir.mkdir()
+    lr_dir.mkdir()
+    # 144 is divisible by every shipped scale and holds the largest crop (ESRGAN's 128).
+    for i in range(2):
+        arr = rng.integers(0, 256, size=(144, 144, 3), dtype=np.uint8)
+        Image.fromarray(arr).save(hr_dir / f"img_{i}.png")
+    Image.fromarray(rng.integers(0, 256, size=(12, 12, 3), dtype=np.uint8)).save(lr_dir / "lr.png")
+
+    config = yaml.safe_load(template_path.read_text(encoding="utf-8"))
+    module = config["model"]["init_args"]
+    module["model"]["init_args"].update(_TINY_MODEL_ARGS[module["model"]["class_path"]])
+    eval_config = module["eval_config"].setdefault("init_args", {})
+    # lpips needs the [perceptual] extra and both metrics download weights.
+    eval_config["perceptual_metrics"] = []
+    if isinstance(module["training_config"]["init_args"].get("scale"), list):
+        eval_config["predict_scale"] = _MULTI_SCALE_PREDICT_SCALE
+
+    data = config["data"]
+    for spec in [data["train_dataset"], data["val_dataset"], *data["test_datasets"].values()]:
+        spec["init_args"]["img_dir"] = str(hr_dir)
+        if "cache_dir" in spec["init_args"]:
+            spec["init_args"]["cache_dir"] = str(tmp_path / ".lmdb_cache")
+        if "use_tqdm" in spec["init_args"]:
+            spec["init_args"]["use_tqdm"] = False
+    data["train_dataloader_kwargs"] = {"batch_size": 2, "num_workers": 0}
+    data["val_dataloader_kwargs"] = {"batch_size": 1, "num_workers": 0}
+    data["predict_dataset"] = {
+        "class_path": "sisr.datasets.predict.PredictDataset",
+        "init_args": {"img_dir": str(lr_dir)},
+    }
+
+    trainer = config["trainer"]
+    trainer.update(
+        accelerator="cpu",
+        devices=1,
+        max_steps=1,
+        val_check_interval=1,
+        num_sanity_val_steps=0,
+        benchmark=False,
+        enable_progress_bar=False,
+        default_root_dir=str(tmp_path),
+    )
+    for logger in trainer["logger"]:
+        logger["init_args"]["save_dir"] = str(tmp_path / "experiments")
+    for callback in trainer["callbacks"]:
+        if "every_n_train_steps" in callback.get("init_args", {}):
+            callback["init_args"]["every_n_train_steps"] = 1
+    trainer["callbacks"].append(
+        {
+            "class_path": "sisr.training.SRPredictionWriter",
+            "init_args": {"output_dir": str(tmp_path / "predictions")},
+        }
+    )
+
+    config_path = tmp_path / template_path.name
+    config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+    return config_path
+
+
+@_ignore_random_vgg
+# The templates point TensorBoard and CSV at one shared log dir by design.
+@pytest.mark.filterwarnings("ignore:Experiment logs directory .* exists and is not empty.*")
+# TensorBoardLogger(log_graph=True) traces the graph with the deprecated torch.jit.trace.
+@pytest.mark.filterwarnings("ignore:`torch.jit.trace[a-z_]*` is deprecated.*:FutureWarning")
+# SRCNN's eval_padding lowers to an onnx::Slice the folder declines to fold.
+@pytest.mark.filterwarnings("ignore:Constant folding - Only steps=1.*:UserWarning")
+@pytest.mark.parametrize("template_path", [_lifecycle_param(p) for p in TEMPLATE_PATHS])
+def test_template_lifecycle(template_path: Path, tmp_path: Path):
+    """Every shipped template survives fit -> test -> predict -> export end to end.
+
+    The parse/resolve tests above never run a template, so a wiring bug between
+    components (a stage the template's model or data contract breaks) shipped unseen.
+    """
+    config = ["--config", str(_tiny_template(template_path, tmp_path))]
+    config += _offline_args(template_path, tmp_path)
+
+    _run_cli(["fit", *config])
+    ckpt = ["--ckpt_path", str(sorted(tmp_path.rglob("*.ckpt"))[0])]
+    _run_cli(["test", *config, *ckpt])
+    cli = _run_cli(["predict", *config, *ckpt])
+
+    scale = cli.model.eval_config.predict_scale or cli.model.resolved_scale("smoke test")
+    (prediction,) = (tmp_path / "predictions").glob("*.png")
+    with Image.open(prediction) as image:
+        assert image.size == (12 * scale, 12 * scale)
+
+    onnx = pytest.importorskip("onnx")
+    onnxruntime = pytest.importorskip("onnxruntime")
+    onnx_path = tmp_path / "model.onnx"
+    _run_cli(["export", *config, *ckpt, "--output_path", str(onnx_path)])
+
+    props = onnx.load(str(onnx_path)).metadata_props
+    meta = artifacts.decode_metadata({p.key: p.value for p in props})
+    assert meta["io"]["scale"] == scale
+    channels = cli.model.training_config.example_input_shape[0]
+    session = onnxruntime.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    (out,) = session.run(None, {"input": np.zeros((1, channels, 12, 12), dtype=np.float32)})
+    out_scale = 1 if cli.model.model.input_contract == "pre_upsampled" else scale
+    assert out.shape[-2:] == (12 * out_scale, 12 * out_scale)
 
 
 # ---------------------------------------------------------------------------
